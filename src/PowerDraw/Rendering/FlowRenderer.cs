@@ -1,0 +1,830 @@
+using System.Globalization;
+using System.Numerics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Brushes;
+using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.Graphics.Canvas.Geometry;
+using Microsoft.Graphics.Canvas.Text;
+using PowerDraw.Model;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace PowerDraw.Rendering;
+
+/// <summary>
+/// Draws the live power-flow diagram: sources (charger, battery) feeding a central power bus that feeds
+/// the loads (CPU, GPU, platform). Energy flows as glowing particles; lightning crackles harder as watts rise.
+///
+/// Everything "electric" is drawn into a command list that is composited three times (wide blur, tight blur,
+/// sharp) with additive blending, which gives the neon bloom. Text is drawn last, sharp, on top.
+/// </summary>
+internal sealed class FlowRenderer : IDisposable
+{
+    private const float GaugeStart = MathF.PI * 0.75f;   // 135°: bottom-left
+    private const float GaugeSweep = MathF.PI * 1.5f;    // 270° clockwise
+    private const int GaugeTicks = 36;
+
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private readonly Random _rng = new();
+    private readonly Link[] _links = [new(), new(), new(), new(), new()];
+    private readonly List<Bolt> _bolts = new();
+
+    private PowerSnapshot? _snapshot;
+    private float _time;
+
+    private readonly Smoothed _charger = new(), _battery = new(), _cpu = new(), _gpu = new(), _platform = new(), _system = new(), _soc = new();
+    private float _cpuPeak = 45;
+
+    private GaussianBlurEffect? _blurWide, _blurTight;
+    private CanvasStrokeStyle? _dash, _roundCap;
+    private CanvasRadialGradientBrush? _halo, _vignette;
+    private int _fontKey = -1;
+    private CanvasTextFormat? _valueFmt, _unitFmt, _labelFmt, _subFmt, _hubValueFmt;
+    private CanvasRenderTarget? _dot;
+    private bool _spriteBatchSupported;
+
+    // Caches, so a frame mostly re-uses GPU resources instead of rebuilding them.
+    private CanvasRenderTarget? _glow, _static;
+    private string? _staticKey;
+    private readonly Dictionary<(int, int), CanvasGeometry> _ticks = new();
+    private readonly Dictionary<(int, int), CanvasCachedGeometry> _tickStrokes = new();
+    private readonly Dictionary<int, CanvasCachedGeometry> _dashRings = new();
+    private CanvasCachedGeometry? _arcInner, _arcOuter;
+    private float _tolerance = CanvasGeometry.DefaultFlatteningTolerance;
+    private float _arcR;
+    private readonly Dictionary<(string, CanvasTextFormat), CanvasTextLayout> _layouts = new();
+
+    public void SetSnapshot(PowerSnapshot snapshot) => Volatile.Write(ref _snapshot, snapshot);
+
+    public void CreateResources(ICanvasResourceCreator rc)
+    {
+        // Also called after a lost graphics device: everything tied to the old device must go.
+        ClearLayouts();
+        ClearGeometryCaches();
+        _blurWide?.Dispose(); _blurTight?.Dispose(); _halo?.Dispose(); _vignette?.Dispose();
+
+        _blurWide = new GaussianBlurEffect { BlurAmount = 16f, BorderMode = EffectBorderMode.Soft, Optimization = EffectOptimization.Speed };
+        _blurTight = new GaussianBlurEffect { BlurAmount = 4f, BorderMode = EffectBorderMode.Soft, Optimization = EffectOptimization.Speed };
+        _dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash, DashCap = CanvasCapStyle.Round };
+        _roundCap = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round, LineJoin = CanvasLineJoin.Round };
+
+        _halo = new CanvasRadialGradientBrush(rc,
+        [
+            new CanvasGradientStop { Position = 0.00f, Color = Palette.Charger.WithAlpha(0f) },
+            new CanvasGradientStop { Position = 0.55f, Color = Palette.Charger.WithAlpha(0f) },
+            new CanvasGradientStop { Position = 0.64f, Color = Palette.Charger.WithAlpha(0.45f) },
+            new CanvasGradientStop { Position = 1.00f, Color = Palette.Charger.WithAlpha(0f) },
+        ]);
+        _vignette = new CanvasRadialGradientBrush(rc,
+        [
+            new CanvasGradientStop { Position = 0f, Color = Palette.Argb(0x55, 0x0B, 0x22, 0x44) },
+            new CanvasGradientStop { Position = 1f, Color = Palette.Argb(0x00, 0x04, 0x06, 0x0C) },
+        ]);
+        _fontKey = -1;
+
+        // Soft round dot used for every particle.
+        _dot?.Dispose();
+        var device = rc.Device;
+        _spriteBatchSupported = CanvasSpriteBatch.IsSupported(device);
+        _dot = new CanvasRenderTarget(device, 32, 32, 96);
+        using (var dds = _dot.CreateDrawingSession())
+        {
+            dds.Clear(Color.FromArgb(0, 0, 0, 0));
+            using var brush = new CanvasRadialGradientBrush(device,
+            [
+                new CanvasGradientStop { Position = 0.0f, Color = Color.FromArgb(255, 255, 255, 255) },
+                new CanvasGradientStop { Position = 0.4f, Color = Color.FromArgb(200, 255, 255, 255) },
+                new CanvasGradientStop { Position = 1.0f, Color = Color.FromArgb(0, 255, 255, 255) },
+            ])
+            { Center = new Vector2(16, 16), RadiusX = 16, RadiusY = 16 };
+            dds.FillCircle(16, 16, 16, brush);
+        }
+    }
+
+    public void Draw(CanvasDrawingSession ds, ICanvasResourceCreatorWithDpi rc, Size size, float dt)
+    {
+        if (_blurWide is null) CreateResources(rc);
+        dt = Math.Clamp(dt, 0f, 0.1f);
+        _time += dt;
+
+        float w = (float)size.Width, h = (float)size.Height;
+        if (w < 50 || h < 50) return;
+
+        var s = Volatile.Read(ref _snapshot);
+        UpdateTargets(s, dt);
+
+        var nodes = Layout(s, w, h);
+        UpdateLinks(s, nodes);
+        UpdateParticles(dt);
+        SpawnBolts(nodes, dt);
+        EnsureFonts(nodes.R);
+        EnsureTargets(rc, w, h);
+        foreach (var link in _links) EnsureGeometry(rc, link);
+        EnsureStaticLayer(rc, nodes, w, h);
+
+        // ---- base layer: cached background + a few animated pieces ----
+        _tolerance = CanvasGeometry.ComputeFlatteningTolerance(rc.Dpi, 1f);
+        ds.DrawImage(_static!);
+        DrawHubHalo(ds, nodes);
+        foreach (var n in nodes.All) if (n.Visible) DrawNodeRings(ds, rc, n);
+        DrawNodeRings(ds, rc, nodes.Hub);
+
+        // ---- glow layer: drawn into a reused offscreen target, then bloomed ----
+        using (var g = _glow!.CreateDrawingSession())
+        {
+            g.Clear(Color.FromArgb(0, 0, 0, 0));
+            foreach (var link in _links)
+                if (link.Visible && link.Intensity > 0.01f)
+                    g.DrawCachedGeometry(LinkStroke(link, 1.2f + 2.2f * link.Intensity), link.Color.WithAlpha(0.18f + 0.6f * link.Intensity));
+
+            DrawParticles(g);
+            foreach (var n in nodes.All) if (n.Visible) DrawNodeGlow(g, rc, n);
+            DrawHubGlow(g, rc, nodes.Hub);
+            foreach (var b in _bolts) DrawBolt(g, b);
+
+            // Neon copies of the numbers.
+            foreach (var n in nodes.All) if (n.Visible) DrawValue(g, n, n.Color, glowPass: true);
+            DrawValue(g, nodes.Hub, nodes.Hub.Color, glowPass: true);
+        }
+
+        ds.Blend = CanvasBlend.Add;
+        ds.DrawImage(_blurWide!);
+        ds.DrawImage(_blurTight!);
+        ds.DrawImage(_glow!);
+        ds.Blend = CanvasBlend.SourceOver;
+
+        // ---- sharp text ----
+        foreach (var n in nodes.All) if (n.Visible) DrawLabels(ds, n);
+        DrawLabels(ds, nodes.Hub);
+    }
+
+    // ------------------------------------------------------------------ state
+
+    private void UpdateTargets(PowerSnapshot? s, float dt)
+    {
+        if (s is not null)
+        {
+            _charger.Target = (float)s.ChargerW;
+            _battery.Target = (float)s.BatteryFlowW;
+            _cpu.Target = (float)(s.Cpu?.PackageW ?? 0);
+            _gpu.Target = (float)(s.Gpu is { Awake: true } g ? g.PowerW ?? 0 : 0);
+            _platform.Target = (float)s.PlatformW;
+            _system.Target = (float)s.SystemW;
+            _soc.Target = (float)(s.Battery?.Percent ?? 0);
+            _cpuPeak = Math.Max(_cpuPeak, _cpu.Target);
+        }
+        foreach (var v in new[] { _charger, _battery, _cpu, _gpu, _platform, _system, _soc }) v.Step(dt);
+    }
+
+    private Nodes Layout(PowerSnapshot? s, float w, float h)
+    {
+        // Each node needs ~2.9 r of height including label, gauge ticks and sub-label; three stack on the right.
+        float r = Math.Clamp(MathF.Min(w * 0.062f, h * 0.085f), 28f, 80f);
+        bool hasGpu = s?.Gpu is not null;
+        bool hasBattery = s is null || s.Battery is not null;
+        bool onAc = s?.OnAc ?? true;
+        var mode = s?.Mode ?? PowerMode.AcBypass;
+
+        var hub = new Node
+        {
+            Kind = NodeKind.Hub, Pos = new(w * 0.46f, h * 0.52f), R = r * 1.3f, Visible = true,
+            Label = "SYSTEM", Value = _system.Value, Fraction = (float)Math.Clamp(_system.Value / (s?.ChargerRatingW ?? 240), 0, 1),
+            Sub = s is null ? "STARTING" : s.SystemMeasured ? "MEASURED" : "ESTIMATED",
+            Color = Palette.Charger,
+        };
+
+        float ratingW = (float)(s?.ChargerRatingW ?? 240);
+        var charger = new Node
+        {
+            Kind = NodeKind.Charger, Pos = new(w * 0.13f, hasBattery ? h * 0.30f : h * 0.52f), R = r, Visible = true,
+            Label = $"CHARGER · {ratingW.ToString("0", Inv)} W",
+            Value = _charger.Value, Fraction = _charger.Value / Math.Max(1, ratingW),
+            Sub = !onAc ? "UNPLUGGED" : s?.ChargerAdequate == false ? "TOO WEAK" : $"{Math.Max(0, ratingW - _charger.Value).ToString("0", Inv)} W SPARE · EST",
+            Color = onAc ? Palette.Charger : Palette.Dim, Dimmed = !onAc,
+        };
+
+        var batteryColor = mode switch
+        {
+            PowerMode.AcCharging => Palette.BatteryCharge,
+            PowerMode.Battery or PowerMode.AcAssist => Palette.BatteryDrain,
+            _ => Palette.BatteryIdle,
+        };
+        var b = s?.Battery;
+        var battery = new Node
+        {
+            Kind = NodeKind.Battery, Pos = new(w * 0.13f, h * 0.76f), R = r, Visible = hasBattery,
+            Label = "BATTERY", Value = MathF.Abs(_battery.Value), Signed = _battery.Value, Fraction = _soc.Value / 100f,
+            Sub = b is null ? "" : $"{(b.Percent ?? 0).ToString("0", Inv)} % · " + mode switch
+            {
+                PowerMode.AcCharging => "CHARGING",
+                PowerMode.AcBypass => "BYPASS",
+                PowerMode.AcAssist => "ASSISTING",
+                PowerMode.Battery => "DISCHARGING",
+                _ => "",
+            },
+            Color = batteryColor,
+        };
+
+        float loadX = w * 0.82f;
+        var cpu = new Node
+        {
+            Kind = NodeKind.Cpu, Pos = new(loadX, hasGpu ? h * 0.18f : h * 0.32f), R = r, Visible = true,
+            Label = "CPU", Value = _cpu.Value, Fraction = _cpu.Value / _cpuPeak,
+            Sub = s?.Cpu?.UtilizationPct is { } u ? $"{u.ToString("0", Inv)} % LOAD" : "",
+            Color = Palette.Cpu,
+        };
+
+        var gs = s?.Gpu;
+        float gpuMax = (float)(gs?.MaxLimitW ?? gs?.LimitW ?? 140);
+        var gpu = new Node
+        {
+            Kind = NodeKind.Gpu, Pos = new(loadX, h * 0.52f), R = r, Visible = hasGpu,
+            Label = "GPU", Value = _gpu.Value, Fraction = _gpu.Value / Math.Max(1, gpuMax),
+            Sub = gs is null ? "" : !gs.Awake ? "ASLEEP" :
+                gs.TemperatureC is { } t ? $"{t.ToString("0", Inv)} °C · {(gs.UtilizationPct ?? 0).ToString("0", Inv)} %" : gs.Status.ToUpperInvariant(),
+            Color = Palette.Gpu, Dimmed = gs is { Awake: false },
+        };
+
+        var platform = new Node
+        {
+            Kind = NodeKind.Platform, Pos = new(loadX, hasGpu ? h * 0.83f : h * 0.72f), R = r, Visible = true,
+            Label = "PLATFORM", Value = _platform.Value, Fraction = _platform.Value / 40f,
+            Sub = s is null ? "" : s.SystemMeasured ? "SCREEN · SSD · FANS" : "SCREEN · SSD · EST",
+            Color = Palette.Platform,
+        };
+
+        foreach (var n in new[] { charger, battery, cpu, gpu, platform, hub })
+        {
+            n.Fraction = Math.Clamp(n.Fraction, 0, 1);
+            if (n.Kind != NodeKind.Battery && n.Fraction > 0.85f) n.Color = Palette.Lerp(n.Color, Palette.Hot, (n.Fraction - 0.85f) / 0.15f);
+        }
+
+        return new Nodes(hub, charger, battery, cpu, gpu, platform, r);
+    }
+
+    private void UpdateLinks(PowerSnapshot? s, Nodes n)
+    {
+        var mode = s?.Mode ?? PowerMode.AcBypass;
+        float rating = (float)(s?.ChargerRatingW ?? 240);
+        float gpuMax = (float)(s?.Gpu?.MaxLimitW ?? 140);
+
+        Connect(_links[0], n.Charger, n.Hub, sourceSide: true, _charger.Value, rating * 0.6f, 1, n.Charger.Color, n.Charger.Visible);
+
+        int battDir = mode switch
+        {
+            PowerMode.AcCharging => -1,
+            PowerMode.Battery or PowerMode.AcAssist => 1,
+            _ => 0,
+        };
+        Connect(_links[1], n.Battery, n.Hub, sourceSide: true, MathF.Abs(_battery.Value), 80, battDir, n.Battery.Color, n.Battery.Visible);
+        Connect(_links[2], n.Hub, n.Cpu, sourceSide: false, _cpu.Value, _cpuPeak, 1, n.Cpu.Color, n.Cpu.Visible);
+        Connect(_links[3], n.Hub, n.Gpu, sourceSide: false, _gpu.Value, gpuMax, 1, n.Gpu.Color, n.Gpu.Visible);
+        Connect(_links[4], n.Hub, n.Platform, sourceSide: false, _platform.Value, 40, 1, n.Platform.Color, n.Platform.Visible);
+    }
+
+    private static void Connect(Link l, Node a, Node b, bool sourceSide, float watts, float max, int dir, Color color, bool visible)
+    {
+        // Leave the side node horizontally; meet the hub radially.
+        Node side = sourceSide ? a : b, hub = sourceSide ? b : a;
+        var toHub = Vector2.Normalize(hub.Pos - side.Pos);
+        var sideOut = new Vector2(MathF.Sign(hub.Pos.X - side.Pos.X), 0);
+        var sidePt = side.Pos + sideOut * (side.R + 16);
+        var hubPt = hub.Pos - toHub * (hub.R + 14);
+        float dx = MathF.Abs(hubPt.X - sidePt.X);
+        var sideCtl = sidePt + sideOut * dx * 0.55f;
+        var hubCtl = hubPt - toHub * dx * 0.35f;
+
+        if (sourceSide) { l.P0 = sidePt; l.P1 = sideCtl; l.P2 = hubCtl; l.P3 = hubPt; }
+        else { l.P0 = hubPt; l.P1 = hubCtl; l.P2 = sideCtl; l.P3 = sidePt; }
+
+        l.Watts = watts;
+        l.Intensity = watts < 0.3f ? 0 : Math.Clamp(0.15f + 0.85f * watts / Math.Max(1, max), 0, 1);
+        l.Dir = watts < 0.3f ? 0 : dir;
+        l.Color = color;
+        l.Visible = visible;
+    }
+
+    private void UpdateParticles(float dt)
+    {
+        foreach (var l in _links)
+        {
+            if (l.Visible && l.Dir != 0)
+            {
+                l.SpawnAcc += Math.Clamp(l.Watts * 0.7f + 2f, 0, 90) * dt;
+                while (l.SpawnAcc >= 1)
+                {
+                    l.SpawnAcc -= 1;
+                    l.Particles.Add(new Particle
+                    {
+                        T = l.Dir > 0 ? 0 : 1,
+                        Dir = l.Dir,
+                        Speed = (0.28f + 0.55f * l.Intensity) * (0.8f + 0.4f * (float)_rng.NextDouble()),
+                        Size = 1.3f + 2.2f * l.Intensity * (float)_rng.NextDouble(),
+                        Offset = ((float)_rng.NextDouble() - 0.5f) * 5f,
+                    });
+                }
+            }
+
+            for (int i = l.Particles.Count - 1; i >= 0; i--)
+            {
+                var p = l.Particles[i];
+                p.T += p.Speed * dt * p.Dir;
+                if (p.T < 0 || p.T > 1 || !l.Visible) l.Particles.RemoveAt(i);
+                else l.Particles[i] = p;
+            }
+        }
+    }
+
+    private void SpawnBolts(Nodes n, float dt)
+    {
+        for (int i = _bolts.Count - 1; i >= 0; i--)
+        {
+            _bolts[i].Life -= dt;
+            if (_bolts[i].Life <= 0) _bolts.RemoveAt(i);
+        }
+        if (_bolts.Count > 60) return;
+
+        // Arcs along the wires: more watts, more crackle.
+        foreach (var l in _links)
+        {
+            if (!l.Visible || l.Watts < 3) continue;
+            float perSecond = Math.Min(10, 0.3f + l.Watts / 18f);
+            if (_rng.NextDouble() < perSecond * dt) _bolts.Add(WireBolt(l));
+        }
+
+        // Crackle around the core.
+        float coreRate = 0.6f + _system.Value / 22f;
+        if (_rng.NextDouble() < coreRate * dt) _bolts.Add(RadialBolt(n.Hub, Palette.Core, 0.25f, 0.75f));
+
+        // Overloaded nodes spark.
+        foreach (var node in n.All)
+            if (node.Visible && node.Kind != NodeKind.Battery && node.Fraction > 0.7f && _rng.NextDouble() < (node.Fraction - 0.6f) * 12 * dt)
+                _bolts.Add(RadialBolt(node, node.Color, 0.15f, 0.45f));
+    }
+
+    private Bolt WireBolt(Link l)
+    {
+        const int N = 14;
+        float t0 = (float)_rng.NextDouble() * 0.7f;
+        float len = 0.12f + (float)_rng.NextDouble() * 0.3f;
+        float amp = 4 + 12 * l.Intensity;
+        var pts = new Vector2[N + 1];
+        for (int i = 0; i <= N; i++)
+        {
+            float u = i / (float)N;
+            float t = Math.Clamp(t0 + len * u, 0, 1);
+            var tan = Vector2.Normalize(BezierTangent(l, t) + new Vector2(1e-4f, 0));
+            var normal = new Vector2(-tan.Y, tan.X);
+            pts[i] = Bezier(l, t) + normal * ((float)_rng.NextDouble() * 2 - 1) * amp * MathF.Sin(MathF.PI * u);
+        }
+        float life = 0.07f + (float)_rng.NextDouble() * 0.12f;
+        return new Bolt { Points = pts, Life = life, MaxLife = life, Color = l.Color, Width = 1f + l.Intensity };
+    }
+
+    private Bolt RadialBolt(Node node, Color color, float minLen, float maxLen)
+    {
+        const int N = 9;
+        float angle = (float)(_rng.NextDouble() * Math.PI * 2);
+        var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+        var normal = new Vector2(-dir.Y, dir.X);
+        var start = node.Pos + dir * (node.R + 2);
+        float length = node.R * (minLen + (float)_rng.NextDouble() * (maxLen - minLen));
+        var pts = new Vector2[N + 1];
+        for (int i = 0; i <= N; i++)
+        {
+            float u = i / (float)N;
+            float bend = MathF.Sin(MathF.PI * u) * node.R * 0.12f;
+            pts[i] = start + dir * length * u + normal * ((float)_rng.NextDouble() * 2 - 1) * bend;
+        }
+        float life = 0.06f + (float)_rng.NextDouble() * 0.1f;
+        return new Bolt { Points = pts, Life = life, MaxLife = life, Color = color, Width = 1.2f };
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    private void DrawBackground(CanvasDrawingSession ds, Nodes n, float w, float h)
+    {
+        _vignette!.Center = n.Hub.Pos;
+        _vignette.RadiusX = w * 0.55f;
+        _vignette.RadiusY = h * 0.75f;
+        ds.FillRectangle(0, 0, w, h, _vignette);
+
+        const float step = 32;
+        var grid = Palette.Grid;
+        for (float x = (w / 2) % step; x < w; x += step) ds.DrawLine(x, 0, x, h, grid, 1);
+        for (float y = (h / 2) % step; y < h; y += step) ds.DrawLine(0, y, w, y, grid, 1);
+    }
+
+    private void DrawHubHalo(CanvasDrawingSession ds, Nodes n)
+    {
+        var hub = n.Hub;
+        float pulse = Pulse();
+        _halo!.Center = hub.Pos;
+        _halo.RadiusX = _halo.RadiusY = hub.R * (1.55f + 0.08f * pulse);
+        _halo.Opacity = 0.35f + 0.4f * pulse * Math.Clamp(_system.Value / 60f, 0.3f, 1f);
+        ds.FillCircle(hub.Pos, hub.R * 1.7f, _halo);
+    }
+
+    private void EnsureTargets(ICanvasResourceCreatorWithDpi rc, float w, float h)
+    {
+        if (_glow is not null && _static is not null &&
+            Math.Abs(_glow.Size.Width - w) < 0.5 && Math.Abs(_glow.Size.Height - h) < 0.5 && Math.Abs(_glow.Dpi - rc.Dpi) < 0.1f)
+            return;
+
+        _glow?.Dispose();
+        _static?.Dispose();
+        _glow = new CanvasRenderTarget(rc, w, h, rc.Dpi);
+        _static = new CanvasRenderTarget(rc, w, h, rc.Dpi);
+        _staticKey = null;
+
+        // The blur sources never change object, so Direct2D can keep the effect graph realized.
+        _blurWide!.Source = _glow;
+        _blurTight!.Source = _glow;
+    }
+
+    /// <summary>Background, grid, dim wires, node plates and gauge tracks only change on resize or layout change.</summary>
+    private void EnsureStaticLayer(ICanvasResourceCreator rc, Nodes nodes, float w, float h)
+    {
+        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.R:0.0}";
+        if (key == _staticKey) return;
+        _staticKey = key;
+
+        using var ds = _static!.CreateDrawingSession();
+        ds.Clear(Palette.Background);
+        DrawBackground(ds, nodes, w, h);
+        foreach (var link in _links)
+            if (link.Visible) ds.DrawGeometry(link.Geometry, Palette.Wire, 3f);
+
+        foreach (var n in nodes.All.Append(nodes.Hub))
+        {
+            if (!n.Visible) continue;
+            ds.FillCircle(n.Pos, n.R, Palette.Argb(0xF0, 0x06, 0x0B, 0x16));
+            ds.DrawGeometry(Ticks(rc, n.R, GaugeTicks), n.Pos, Palette.Wire, 2.5f, _roundCap);
+        }
+    }
+
+    private void DrawNodeRings(CanvasDrawingSession ds, ICanvasResourceCreator rc, Node n)
+    {
+        ds.DrawCircle(n.Pos, n.R, n.Color.WithAlpha(n.Dimmed ? 0.15f : 0.3f), 1.5f);
+
+        // Slowly rotating dashed inner ring; spins faster under load.
+        int key = (int)(n.R * 10);
+        if (!_dashRings.TryGetValue(key, out var ring))
+        {
+            using var circle = CanvasGeometry.CreateCircle(rc, Vector2.Zero, n.R - 7);
+            ring = CanvasCachedGeometry.CreateStroke(circle, 1.2f, _dash, _tolerance);
+            _dashRings[key] = ring;
+        }
+        float angle = _time * (0.08f + 0.9f * n.Fraction) * (n.Kind == NodeKind.Hub ? -1 : 1);
+        var saved = ds.Transform;
+        ds.Transform = Matrix3x2.CreateRotation(angle) * Matrix3x2.CreateTranslation(n.Pos) * saved;
+        ds.DrawCachedGeometry(ring, n.Color.WithAlpha(n.Dimmed ? 0.12f : 0.35f));
+        ds.Transform = saved;
+    }
+
+    private CanvasCachedGeometry LinkStroke(Link l, float width)
+    {
+        int q = (int)MathF.Round(width * 4);
+        if (!l.Strokes.TryGetValue(q, out var cached))
+        {
+            cached = CanvasCachedGeometry.CreateStroke(l.Geometry, q / 4f, _roundCap, _tolerance);
+            l.Strokes[q] = cached;
+        }
+        return cached;
+    }
+
+    private void DrawNodeGlow(CanvasDrawingSession g, ICanvasResourceCreator rc, Node n)
+    {
+        if (n.Dimmed)
+        {
+            // Sleeping / unplugged: a slow breathing ring only.
+            float breathe = 0.12f + 0.1f * (0.5f + 0.5f * MathF.Sin(_time * 1.3f));
+            g.DrawCircle(n.Pos, n.R, n.Color.WithAlpha(breathe), 1.5f);
+            return;
+        }
+
+        g.DrawCircle(n.Pos, n.R, n.Color.WithAlpha(0.55f), 1.8f);
+        DrawLitTicks(g, rc, n, n.Color.WithAlpha(0.8f), Palette.Lerp(n.Color, Palette.Core, 0.6f));
+    }
+
+    private void DrawLitTicks(CanvasDrawingSession g, ICanvasResourceCreator rc, Node n, Color color, Color tip)
+    {
+        int lit = (int)MathF.Round(n.Fraction * GaugeTicks);
+        if (n.Fraction > 0.005f) lit = Math.Max(lit, 1);
+        if (lit == 0) return;
+        if (lit > 1)
+        {
+            var key = ((int)(n.R * 10), lit - 1);
+            if (!_tickStrokes.TryGetValue(key, out var ticks))
+            {
+                ticks = CanvasCachedGeometry.CreateStroke(Ticks(rc, n.R, lit - 1), 2.5f, _roundCap, _tolerance);
+                _tickStrokes[key] = ticks;
+            }
+            g.DrawCachedGeometry(ticks, n.Pos, color);
+        }
+
+        float a = GaugeStart + GaugeSweep * (lit - 0.5f) / GaugeTicks;
+        var d = new Vector2(MathF.Cos(a), MathF.Sin(a));
+        g.DrawLine(n.Pos + d * (n.R + 6), n.Pos + d * (n.R + 12), tip, 2.5f, _roundCap);
+    }
+
+    private void DrawHubGlow(CanvasDrawingSession g, ICanvasResourceCreator rc, Node hub)
+    {
+        float pulse = Pulse();
+        g.DrawCircle(hub.Pos, hub.R, Palette.Lerp(hub.Color, Palette.Core, 0.3f * pulse), 2.2f + 1.6f * pulse);
+
+        // Three pairs of counter-rotating arc segments (cached geometry, rotated by transform).
+        EnsureArcs(rc, hub.R);
+        float load = Math.Clamp(_system.Value / 120f, 0.05f, 1f);
+        var saved = g.Transform;
+        for (int k = 0; k < 3; k++)
+        {
+            float a0 = _time * (0.4f + 1.6f * load) + k * MathF.PI * 2 / 3;
+            g.Transform = Matrix3x2.CreateRotation(a0) * Matrix3x2.CreateTranslation(hub.Pos) * saved;
+            g.DrawCachedGeometry(_arcInner, hub.Color.WithAlpha(0.7f));
+            float a1 = -_time * (0.25f + 1f * load) + k * MathF.PI * 2 / 3 + 0.5f;
+            g.Transform = Matrix3x2.CreateRotation(a1) * Matrix3x2.CreateTranslation(hub.Pos) * saved;
+            g.DrawCachedGeometry(_arcOuter, Palette.Platform.WithAlpha(0.6f));
+        }
+        g.Transform = saved;
+
+        DrawLitTicks(g, rc, hub, hub.Color.WithAlpha(0.8f), Palette.Core);
+    }
+
+    private void EnsureArcs(ICanvasResourceCreator rc, float hubR)
+    {
+        if (_arcInner is not null && Math.Abs(_arcR - hubR) < 0.01f) return;
+        _arcInner?.Dispose();
+        _arcOuter?.Dispose();
+        _arcR = hubR;
+        _arcInner = Arc(rc, hubR + 20, MathF.PI / 4.5f, 2f);
+        _arcOuter = Arc(rc, hubR + 28, MathF.PI / 9f, 1.2f);
+
+        CanvasCachedGeometry Arc(ICanvasResourceCreator rc, float r, float sweep, float width)
+        {
+            using var pb = new CanvasPathBuilder(rc);
+            pb.BeginFigure(new Vector2(r, 0));
+            pb.AddArc(Vector2.Zero, r, r, 0, sweep);
+            pb.EndFigure(CanvasFigureLoop.Open);
+            using var geo = CanvasGeometry.CreatePath(pb);
+            return CanvasCachedGeometry.CreateStroke(geo, width, _roundCap, _tolerance);
+        }
+    }
+
+    /// <summary>Gauge ticks 0..count-1 around a ring of radius r, centred on the origin. Cached.</summary>
+    private CanvasGeometry Ticks(ICanvasResourceCreator rc, float r, int count)
+    {
+        var key = ((int)(r * 10), count);
+        if (_ticks.TryGetValue(key, out var geo)) return geo;
+
+        using var pb = new CanvasPathBuilder(rc);
+        for (int i = 0; i < count; i++)
+        {
+            float a = GaugeStart + GaugeSweep * (i + 0.5f) / GaugeTicks;
+            var d = new Vector2(MathF.Cos(a), MathF.Sin(a));
+            pb.BeginFigure(d * (r + 6));
+            pb.AddLine(d * (r + 12));
+            pb.EndFigure(CanvasFigureLoop.Open);
+        }
+        geo = CanvasGeometry.CreatePath(pb);
+        _ticks[key] = geo;
+        return geo;
+    }
+
+    private static void EnsureGeometry(ICanvasResourceCreator rc, Link l)
+    {
+        if (l.Geometry is not null && l.GeoP0 == l.P0 && l.GeoP3 == l.P3 && l.GeoP1 == l.P1 && l.GeoP2 == l.P2) return;
+        l.Geometry?.Dispose();
+        foreach (var c in l.Strokes.Values) c.Dispose();
+        l.Strokes.Clear();
+        using var pb = new CanvasPathBuilder(rc);
+        pb.BeginFigure(l.P0);
+        pb.AddCubicBezier(l.P1, l.P2, l.P3);
+        pb.EndFigure(CanvasFigureLoop.Open);
+        l.Geometry = CanvasGeometry.CreatePath(pb);
+        (l.GeoP0, l.GeoP1, l.GeoP2, l.GeoP3) = (l.P0, l.P1, l.P2, l.P3);
+    }
+
+    /// <summary>All particles go out in one sprite-batch draw call (a soft dot bitmap, tinted per particle).</summary>
+    private void DrawParticles(CanvasDrawingSession g)
+    {
+        if (_dot is null) return;
+        bool batch = _spriteBatchSupported;
+        using var sb = batch ? g.CreateSpriteBatch(CanvasSpriteSortMode.None, CanvasImageInterpolation.Linear) : null;
+
+        foreach (var l in _links)
+        {
+            if (!l.Visible) continue;
+            var tint = new Vector4(l.Color.R / 255f, l.Color.G / 255f, l.Color.B / 255f, 1f);
+            foreach (var p in l.Particles)
+            {
+                var tan = Vector2.Normalize(BezierTangent(l, p.T) + new Vector2(1e-4f, 0));
+                var pos = Bezier(l, p.T) + new Vector2(-tan.Y, tan.X) * p.Offset;
+                float fade = MathF.Min(1, MathF.Min(p.T, 1 - p.T) * 8);
+                float outer = p.Size * 2.2f, inner = p.Size * 0.9f;
+                var outerRect = new Rect(pos.X - outer, pos.Y - outer, outer * 2, outer * 2);
+                var innerRect = new Rect(pos.X - inner, pos.Y - inner, inner * 2, inner * 2);
+                if (sb is not null)
+                {
+                    sb.Draw(_dot, outerRect, tint with { W = 0.95f * fade });
+                    sb.Draw(_dot, innerRect, new Vector4(1, 1, 1, fade));
+                }
+                else
+                {
+                    g.FillCircle(pos, p.Size, l.Color.WithAlpha(0.9f * fade));
+                    g.FillCircle(pos, p.Size * 0.45f, Palette.Core.WithAlpha(fade));
+                }
+            }
+        }
+    }
+
+    private static void DrawBolt(CanvasDrawingSession g, Bolt b)
+    {
+        float a = Math.Clamp(b.Life / b.MaxLife, 0, 1);
+        for (int i = 0; i < b.Points.Length - 1; i++)
+        {
+            g.DrawLine(b.Points[i], b.Points[i + 1], b.Color.WithAlpha(0.85f * a), b.Width + 1.5f);
+            g.DrawLine(b.Points[i], b.Points[i + 1], Palette.Core.WithAlpha(a), b.Width * 0.5f);
+        }
+    }
+
+    private void DrawValue(CanvasDrawingSession ds, Node n, Color color, bool glowPass)
+    {
+        string text = FormatW(n.Kind == NodeKind.Battery ? n.Signed : n.Value, n.Kind == NodeKind.Battery);
+        var fmt = n.Kind == NodeKind.Hub ? _hubValueFmt! : _valueFmt!;
+        var c = glowPass ? color.WithAlpha(n.Dimmed ? 0.2f : 0.75f) : (n.Dimmed ? Palette.Dim : Palette.Text);
+        DrawCentered(ds, text, n.Pos + new Vector2(0, -n.R * 0.06f), fmt, c);
+    }
+
+    private void DrawLabels(CanvasDrawingSession ds, Node n)
+    {
+        DrawValue(ds, n, n.Color, glowPass: false);
+        DrawCentered(ds, "W", n.Pos + new Vector2(0, n.R * 0.38f), _unitFmt!, n.Color.WithAlpha(n.Dimmed ? 0.4f : 0.85f));
+
+        if (n.Kind == NodeKind.Hub)
+        {
+            DrawCentered(ds, n.Label, n.Pos + new Vector2(0, -n.R * 0.48f), _labelFmt!, Palette.Dim);
+            DrawCentered(ds, n.Sub, n.Pos + new Vector2(0, n.R + 46), _subFmt!, n.Color.WithAlpha(0.8f));
+            return;
+        }
+
+        DrawCentered(ds, n.Label, n.Pos + new Vector2(0, -n.R - 24), _labelFmt!, n.Dimmed ? Palette.Dim : n.Color);
+        DrawCentered(ds, n.Sub, n.Pos + new Vector2(0, n.R + 14), _subFmt!, Palette.Dim);
+    }
+
+    /// <summary>Draws text centred on a point, reusing laid-out text (DirectWrite layout is the expensive part).</summary>
+    private void DrawCentered(CanvasDrawingSession ds, string text, Vector2 center, CanvasTextFormat fmt, Color color)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (!_layouts.TryGetValue((text, fmt), out var layout))
+        {
+            if (_layouts.Count > 400) ClearLayouts();
+            layout = new CanvasTextLayout(ds, text, fmt, 400, 80);
+            _layouts[(text, fmt)] = layout;
+        }
+        ds.DrawTextLayout(layout, center.X - 200, center.Y - 40, color);
+    }
+
+    private void ClearLayouts()
+    {
+        foreach (var l in _layouts.Values) l.Dispose();
+        _layouts.Clear();
+    }
+
+    private void ClearGeometryCaches()
+    {
+        foreach (var g in _ticks.Values) g.Dispose();
+        _ticks.Clear();
+        foreach (var g in _tickStrokes.Values) g.Dispose();
+        _tickStrokes.Clear();
+        foreach (var g in _dashRings.Values) g.Dispose();
+        _dashRings.Clear();
+        _arcInner?.Dispose(); _arcOuter?.Dispose();
+        _arcInner = _arcOuter = null;
+        foreach (var l in _links)
+        {
+            l.Geometry?.Dispose();
+            l.Geometry = null;
+            foreach (var c in l.Strokes.Values) c.Dispose();
+            l.Strokes.Clear();
+        }
+        _glow?.Dispose(); _static?.Dispose();
+        _glow = _static = null;
+        _staticKey = null;
+    }
+
+    private void EnsureFonts(float r)
+    {
+        int key = (int)r;
+        if (key == _fontKey) return;
+        _fontKey = key;
+        ClearLayouts();
+
+        static CanvasTextFormat F(float size, Windows.UI.Text.FontWeight weight) => new()
+        {
+            FontFamily = "Bahnschrift",
+            FontSize = size,
+            FontWeight = weight,
+            HorizontalAlignment = CanvasHorizontalAlignment.Center,
+            VerticalAlignment = CanvasVerticalAlignment.Center,
+            WordWrapping = CanvasWordWrapping.NoWrap,
+        };
+
+        _valueFmt?.Dispose(); _unitFmt?.Dispose(); _labelFmt?.Dispose(); _subFmt?.Dispose(); _hubValueFmt?.Dispose();
+        _valueFmt = F(r * 0.46f, Microsoft.UI.Text.FontWeights.SemiBold);
+        _hubValueFmt = F(r * 1.3f * 0.46f, Microsoft.UI.Text.FontWeights.SemiBold);
+        _unitFmt = F(Math.Max(10, r * 0.2f), Microsoft.UI.Text.FontWeights.Normal);
+        _labelFmt = F(Math.Max(11, r * 0.2f), Microsoft.UI.Text.FontWeights.SemiBold);
+        _subFmt = F(Math.Max(10, r * 0.17f), Microsoft.UI.Text.FontWeights.Normal);
+    }
+
+    private float Pulse() => 0.5f + 0.5f * MathF.Sin(_time * (2f + _system.Value / 25f));
+
+    private static string FormatW(float w, bool signed)
+    {
+        float a = MathF.Abs(w);
+        string body = a >= 100 ? a.ToString("0", Inv) : a.ToString("0.0", Inv);
+        if (!signed || a < 0.05f) return body;
+        return (w > 0 ? "+" : "−") + body;
+    }
+
+    private static Vector2 Bezier(Link l, float t)
+    {
+        float u = 1 - t;
+        return u * u * u * l.P0 + 3 * u * u * t * l.P1 + 3 * u * t * t * l.P2 + t * t * t * l.P3;
+    }
+
+    private static Vector2 BezierTangent(Link l, float t)
+    {
+        float u = 1 - t;
+        return 3 * u * u * (l.P1 - l.P0) + 6 * u * t * (l.P2 - l.P1) + 3 * t * t * (l.P3 - l.P2);
+    }
+
+    public void Dispose()
+    {
+        _blurWide?.Dispose(); _blurTight?.Dispose();
+        _dash?.Dispose(); _roundCap?.Dispose();
+        _halo?.Dispose(); _vignette?.Dispose();
+        _valueFmt?.Dispose(); _unitFmt?.Dispose(); _labelFmt?.Dispose(); _subFmt?.Dispose(); _hubValueFmt?.Dispose();
+        ClearLayouts();
+        ClearGeometryCaches();
+        _dot?.Dispose();
+    }
+
+    // ------------------------------------------------------------------ types
+
+    private enum NodeKind { Hub, Charger, Battery, Cpu, Gpu, Platform }
+
+    private sealed class Node
+    {
+        public NodeKind Kind;
+        public Vector2 Pos;
+        public float R;
+        public bool Visible;
+        public bool Dimmed;
+        public string Label = "";
+        public string Sub = "";
+        public float Value;
+        public float Signed;
+        public float Fraction;
+        public Color Color;
+    }
+
+    private sealed record Nodes(Node Hub, Node Charger, Node Battery, Node Cpu, Node Gpu, Node Platform, float R)
+    {
+        public Node[] All { get; } = [Charger, Battery, Cpu, Gpu, Platform];
+    }
+
+    private sealed class Link
+    {
+        public Vector2 P0, P1, P2, P3;
+        public float Watts, Intensity, SpawnAcc;
+        public int Dir;
+        public bool Visible;
+        public Color Color;
+        public readonly List<Particle> Particles = new();
+        public CanvasGeometry? Geometry;
+        public Vector2 GeoP0, GeoP1, GeoP2, GeoP3;
+        public readonly Dictionary<int, CanvasCachedGeometry> Strokes = new();
+    }
+
+    private struct Particle
+    {
+        public float T, Speed, Size, Offset;
+        public int Dir;
+    }
+
+    private sealed class Bolt
+    {
+        public Vector2[] Points = [];
+        public float Life, MaxLife, Width;
+        public Color Color;
+    }
+
+    private sealed class Smoothed
+    {
+        public float Value, Target;
+        public void Step(float dt) => Value += (Target - Value) * (1 - MathF.Exp(-5f * dt));
+    }
+}

@@ -1,0 +1,61 @@
+using System.Text.Json;
+
+namespace PowerDraw.Model;
+
+/// <summary>User settings plus the learned platform-power calibration, stored in %LOCALAPPDATA%\PowerDraw.</summary>
+public sealed class AppSettings
+{
+    public double ChargerRatingW { get; set; } = 240;
+
+    /// <summary>Don't query the NVIDIA GPU while Windows has it powered down (avoids waking it and wasting battery).</summary>
+    public bool DontWakeGpu { get; set; } = true;
+
+    /// <summary>Learned watts used by everything except the CPU and discrete GPU.</summary>
+    public double PlatformW { get; set; } = 14;
+
+    public int CalibrationSamples { get; set; }
+
+    private static string FolderPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PowerDraw");
+
+    private static string FilePath => Path.Combine(FolderPath, "settings.json");
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions);
+                if (s is not null)
+                {
+                    s.ChargerRatingW = Math.Clamp(s.ChargerRatingW, 15, 500);
+                    s.PlatformW = Math.Clamp(s.PlatformW, 2, 80);
+                    return s;
+                }
+            }
+        }
+        catch
+        {
+            // Corrupt or unreadable settings: fall back to defaults.
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(FolderPath);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch
+        {
+            // Settings are a convenience; never crash over them.
+        }
+    }
+}

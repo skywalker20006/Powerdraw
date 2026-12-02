@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="PowerDraw.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
+    xmlns:vm="using:PowerDraw.ViewModels"
+    Title="PowerDraw">
+
+    <Grid x:Name="RootGrid" Background="{StaticResource VoltBgBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="52" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="210" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="380" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Title bar -->
+        <Grid Grid.ColumnSpan="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="146" />
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="TitleDragArea" Background="Transparent" Padding="18,0,0,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                    <FontIcon Glyph="&#xE945;" FontSize="18" Foreground="{StaticResource VoltCyanBrush}" />
+                    <TextBlock Text="POWERDRAW" FontFamily="{StaticResource VoltFont}" FontSize="16" FontWeight="SemiBold"
+                               CharacterSpacing="320" Foreground="{StaticResource VoltTextBrush}" VerticalAlignment="Center" />
+                    <Border x:Name="ModePill" CornerRadius="11" Padding="12,3" BorderThickness="1" VerticalAlignment="Center"
+                            BorderBrush="{StaticResource VoltCyanBrush}" Background="#1438E8FF" Margin="8,0,0,0">
+                        <TextBlock x:Name="ModeText" Text="STARTING" FontFamily="{StaticResource VoltFont}" FontSize="12"
+                                   FontWeight="SemiBold" CharacterSpacing="160" Foreground="{StaticResource VoltCyanBrush}" />
+                    </Border>
+                    <TextBlock x:Name="ModeDetail" FontSize="12" Foreground="{StaticResource VoltDimBrush}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Grid>
+
+            <Button Grid.Column="1" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                    ToolTipService.ToolTip="Settings" Padding="10,6">
+                <FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedRight">
+                        <StackPanel Width="300" Spacing="14">
+                            <TextBlock Text="SETTINGS" FontFamily="{StaticResource VoltFont}" FontWeight="SemiBold" CharacterSpacing="200"
+                                       Foreground="{StaticResource VoltCyanBrush}" />
+                            <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="500"
+                                       SmallChange="5" LargeChange="20" SpinButtonPlacementMode="Compact"
+                                       ValueChanged="ChargerRatingBox_ValueChanged" />
+                            <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping NVIDIA GPU"
+                                          OnContent="On (saves battery)" OffContent="Off (always sample)"
+                                          Toggled="DontWakeGpuToggle_Toggled" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Platform calibration" FontSize="13" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}"
+                                           Text="On AC, charger output is estimated as CPU + GPU + platform. The platform figure (screen, SSD, RAM, fans…) is learned automatically whenever you run on battery." />
+                                <Button Content="Reset calibration" Click="ResetCalibration_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+
+        <!-- Live power-flow diagram -->
+        <canvas:CanvasControl
+            x:Name="FlowCanvas"
+            Grid.Row="1"
+            ClearColor="#FF04060C"
+            CreateResources="FlowCanvas_CreateResources"
+            Draw="FlowCanvas_Draw" />
+
+        <!-- History chart -->
+        <Border Grid.Row="2" Margin="16,4,8,16" CornerRadius="6" BorderThickness="1"
+                BorderBrush="#2238E8FF" Background="{StaticResource VoltPanelBrush}">
+            <canvas:CanvasControl x:Name="ChartCanvas" ClearColor="#00000000" Margin="6,4,6,4" Draw="ChartCanvas_Draw" />
+        </Border>
+
+        <!-- Readouts -->
+        <ScrollViewer Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Padding="8,4,16,16" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Cards}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:StatCard">
+                        <Grid Margin="0,0,0,12" CornerRadius="6" BorderThickness="1" BorderBrush="{x:Bind FaintBrush}"
+                              Background="{StaticResource VoltPanelBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle Fill="{x:Bind AccentBrush}" Margin="0,10" RadiusX="1.5" RadiusY="1.5" />
+                            <StackPanel Grid.Column="1" Padding="12,10,14,12">
+                                <TextBlock Text="{x:Bind Title}" FontFamily="{StaticResource VoltFont}" FontSize="13" FontWeight="SemiBold"
+                                           CharacterSpacing="220" Foreground="{x:Bind AccentBrush}" />
+                                <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" FontSize="11" Margin="0,2,0,0"
+                                           Foreground="{StaticResource VoltDimBrush}" TextTrimming="CharacterEllipsis" />
+                                <ItemsControl ItemsSource="{x:Bind Rows}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:StatRow">
+                                            <Grid Padding="0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Bind Label}" FontSize="12.5" Foreground="{StaticResource VoltDimBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Value, Mode=OneWay}" FontSize="12.5"
+                                                           FontFamily="{StaticResource VoltMono}" Foreground="{StaticResource VoltTextBrush}"
+                                                           Margin="12,0,0,0" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</Window>

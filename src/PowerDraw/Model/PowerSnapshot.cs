@@ -1,0 +1,72 @@
+namespace PowerDraw.Model;
+
+/// <summary>What the laptop is doing with power right now.</summary>
+public enum PowerMode
+{
+    /// <summary>Running from the battery.</summary>
+    Battery,
+    /// <summary>Plugged in, battery neither charging nor discharging (charge limit / bypass).</summary>
+    AcBypass,
+    /// <summary>Plugged in and the charger is also filling the battery.</summary>
+    AcCharging,
+    /// <summary>Plugged in but the battery is still discharging to help (load above what the charger supplies).</summary>
+    AcAssist,
+    /// <summary>Plugged in, no battery present.</summary>
+    AcNoBattery,
+}
+
+public sealed record CpuReading(
+    string Name,
+    double? PackageW,
+    double? CoresW,
+    double? GraphicsW,
+    double? DramW,
+    double? UtilizationPct,
+    double? EffectiveMHz);
+
+public sealed record GpuReading(
+    string Name,
+    bool Awake,
+    double? PowerW,
+    double? LimitW,
+    double? MaxLimitW,
+    double? TemperatureC,
+    double? UtilizationPct,
+    double? CoreMHz,
+    double? MemoryMHz,
+    string Status);
+
+public sealed record BatteryReading(
+    double? Percent,
+    double? RemainingWh,
+    double? FullWh,
+    double? DesignWh,
+    /// <summary>Signed watts at the battery terminals: positive = charging, negative = discharging.</summary>
+    double? RateW,
+    double? VoltageV,
+    string Status);
+
+public sealed record PowerSnapshot(
+    DateTime Time,
+    bool OnAc,
+    bool? ChargerAdequate,
+    PowerMode Mode,
+    CpuReading? Cpu,
+    GpuReading? Gpu,
+    BatteryReading? Battery,
+    /// <summary>Everything that isn't CPU or discrete GPU: screen, SSD, RAM, fans, Wi-Fi, conversion losses.</summary>
+    double PlatformW,
+    bool PlatformCalibrated,
+    int CalibrationSamples,
+    /// <summary>Total power the laptop is consuming.</summary>
+    double SystemW,
+    /// <summary>True when <see cref="SystemW"/> is measured (on battery); false when estimated (on AC).</summary>
+    bool SystemMeasured,
+    /// <summary>Estimated watts coming out of the charger (0 when unplugged).</summary>
+    double ChargerW,
+    double ChargerRatingW,
+    /// <summary>Watts flowing into the battery (negative = out of the battery).</summary>
+    double BatteryFlowW)
+{
+    public double ChargerHeadroomW => OnAc ? Math.Max(0, ChargerRatingW - ChargerW) : 0;
+}

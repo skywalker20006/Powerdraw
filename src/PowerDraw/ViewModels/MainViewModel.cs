@@ -1,0 +1,129 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using PowerDraw.Model;
+using PowerDraw.Rendering;
+
+namespace PowerDraw.ViewModels;
+
+public sealed class MainViewModel
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public StatCard Source { get; } = new("POWER SOURCE", Palette.Charger,
+        "Mode", "Charger rating", "Charger output", "Headroom", "Charger load", "Total system draw");
+
+    public StatCard Battery { get; } = new("BATTERY", Palette.BatteryCharge,
+        "Charge", "Energy", "Design capacity", "Health", "Flow", "Voltage", "Time left");
+
+    public StatCard Cpu { get; } = new("CPU", Palette.Cpu,
+        "Package power", "Cores", "Integrated graphics", "Uncore / other", "Utilization", "Effective clock");
+
+    public StatCard Gpu { get; } = new("GPU", Palette.Gpu,
+        "Board power", "Power limit (now)", "Power limit (max)", "Load", "Temperature", "Core clock", "Memory clock", "State");
+
+    public StatCard Platform { get; } = new("PLATFORM", Palette.Platform,
+        "Screen, SSD, RAM, fans…", "Source", "Calibration");
+
+    public ObservableCollection<StatCard> Cards { get; }
+
+    public MainViewModel()
+    {
+        Cards = [Source, Battery, Cpu, Gpu, Platform];
+    }
+
+    public void Update(PowerSnapshot s)
+    {
+        // Source
+        Source.Subtitle = s.OnAc ? "Plugged in" : "Unplugged";
+        Source["Mode"] = ModeText(s.Mode);
+        Source["Charger rating"] = W0(s.ChargerRatingW);
+        Source["Charger output"] = s.OnAc ? W(s.ChargerW) + "  est." : "—";
+        Source["Headroom"] = s.OnAc ? W(s.ChargerHeadroomW) : "—";
+        Source["Charger load"] = s.OnAc && s.ChargerRatingW > 0 ? Pct(s.ChargerW / s.ChargerRatingW * 100) : "—";
+        Source["Total system draw"] = W(s.SystemW) + (s.SystemMeasured ? "  measured" : "  est.");
+        if (s.ChargerAdequate == false) Source.Subtitle = "Plugged in · charger can't keep up";
+
+        // Battery
+        var b = s.Battery;
+        if (b is null)
+        {
+            Battery.Subtitle = "No battery detected";
+        }
+        else
+        {
+            Battery.Subtitle = b.Status;
+            Battery["Charge"] = Pct(b.Percent);
+            Battery["Energy"] = b.RemainingWh is { } r && b.FullWh is { } f ? $"{r.ToString("0.0", Inv)} / {f.ToString("0.0", Inv)} Wh" : "—";
+            Battery["Design capacity"] = b.DesignWh is { } d ? d.ToString("0.0", Inv) + " Wh" : "—";
+            Battery["Health"] = b.FullWh is { } full && b.DesignWh is > 0 ? Pct(full / b.DesignWh.Value * 100) : "—";
+            Battery["Flow"] = b.RateW is { } rate ? Signed(rate) + (Math.Abs(rate) < 0.5 && s.OnAc ? "  bypass" : rate > 0 ? "  in" : "  out") : "—";
+            Battery["Voltage"] = b.VoltageV is { } v ? v.ToString("0.00", Inv) + " V" : "—";
+            Battery["Time left"] = !s.OnAc && b.RateW is < -0.5 && b.RemainingWh is { } rem
+                ? Duration(rem / -b.RateW.Value)
+                : "—";
+        }
+
+        // CPU
+        var c = s.Cpu;
+        if (c is not null)
+        {
+            Cpu.Subtitle = c.Name;
+            Cpu["Package power"] = W(c.PackageW);
+            Cpu["Cores"] = W(c.CoresW);
+            Cpu["Integrated graphics"] = W(c.GraphicsW);
+            Cpu["Uncore / other"] = c.PackageW is { } p ? W(Math.Max(0, p - (c.CoresW ?? 0) - (c.GraphicsW ?? 0))) : "—";
+            Cpu["Utilization"] = Pct(c.UtilizationPct);
+            Cpu["Effective clock"] = c.EffectiveMHz is { } mhz ? (mhz / 1000).ToString("0.00", Inv) + " GHz" : "—";
+            if (c.PackageW is null) Cpu.Subtitle = c.Name + " · power counters not available";
+        }
+
+        // GPU
+        var g = s.Gpu;
+        if (g is null)
+        {
+            Gpu.Subtitle = "No NVIDIA GPU detected";
+        }
+        else
+        {
+            Gpu.Subtitle = g.Name;
+            Gpu["Board power"] = g.Awake ? W(g.PowerW) : "0.0 W";
+            Gpu["Power limit (now)"] = W(g.LimitW);
+            Gpu["Power limit (max)"] = W(g.MaxLimitW);
+            Gpu["Load"] = Pct(g.UtilizationPct);
+            Gpu["Temperature"] = g.TemperatureC is { } t ? t.ToString("0", Inv) + " °C" : "—";
+            Gpu["Core clock"] = g.CoreMHz is { } cm ? cm.ToString("0", Inv) + " MHz" : "—";
+            Gpu["Memory clock"] = g.MemoryMHz is { } mm ? mm.ToString("0", Inv) + " MHz" : "—";
+            Gpu["State"] = g.Status;
+        }
+
+        // Platform
+        Platform.Subtitle = "Everything except CPU and discrete GPU";
+        Platform["Screen, SSD, RAM, fans…"] = W(s.PlatformW);
+        Platform["Source"] = s.SystemMeasured ? "Measured (battery − CPU − GPU)" : "Learned estimate";
+        Platform["Calibration"] = s.PlatformCalibrated
+            ? $"{s.CalibrationSamples} samples on battery"
+            : "Default · unplug for a few minutes";
+    }
+
+    public static string ModeText(PowerMode mode) => mode switch
+    {
+        PowerMode.Battery => "On battery",
+        PowerMode.AcBypass => "AC · bypass",
+        PowerMode.AcCharging => "AC · charging",
+        PowerMode.AcAssist => "AC + battery assist",
+        PowerMode.AcNoBattery => "AC · no battery",
+        _ => "—",
+    };
+
+    private static string W(double? w) => w is { } v ? v.ToString(v >= 100 ? "0" : "0.0", Inv) + " W" : "—";
+    private static string W0(double w) => w.ToString("0", Inv) + " W";
+    private static string Pct(double? p) => p is { } v ? v.ToString("0", Inv) + " %" : "—";
+    private static string Signed(double w) => (w >= 0 ? "+" : "−") + Math.Abs(w).ToString("0.0", Inv) + " W";
+
+    private static string Duration(double hours)
+    {
+        if (!double.IsFinite(hours) || hours > 48) return "—";
+        var t = TimeSpan.FromHours(hours);
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes:00} min" : $"{t.Minutes} min";
+    }
+}

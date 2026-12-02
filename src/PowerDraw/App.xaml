@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="PowerDraw.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedTheme="Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Electric palette -->
+            <Color x:Key="VoltBg">#FF04060C</Color>
+            <Color x:Key="VoltPanel">#CC08101E</Color>
+            <Color x:Key="VoltCyan">#FF38E8FF</Color>
+            <Color x:Key="VoltBlue">#FF2F7CFF</Color>
+            <Color x:Key="VoltDim">#FF5F7A99</Color>
+            <Color x:Key="VoltText">#FFE6FBFF</Color>
+
+            <SolidColorBrush x:Key="VoltBgBrush" Color="{StaticResource VoltBg}" />
+            <SolidColorBrush x:Key="VoltPanelBrush" Color="{StaticResource VoltPanel}" />
+            <SolidColorBrush x:Key="VoltCyanBrush" Color="{StaticResource VoltCyan}" />
+            <SolidColorBrush x:Key="VoltDimBrush" Color="{StaticResource VoltDim}" />
+            <SolidColorBrush x:Key="VoltTextBrush" Color="{StaticResource VoltText}" />
+
+            <FontFamily x:Key="VoltFont">Bahnschrift</FontFamily>
+            <FontFamily x:Key="VoltMono">Cascadia Mono, Consolas</FontFamily>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
