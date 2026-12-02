@@ -52,6 +52,14 @@ public sealed record ScreenReading(double BrightnessPct, double? RefreshHz, doub
 /// <summary>Fans: speeds are read (ASUS); watts are estimated by the platform model.</summary>
 public sealed record FanReading(IReadOnlyList<(string Name, int Rpm)> Fans, double Watts, bool Confident);
 
+/// <summary>
+/// Power going out through the USB ports to connected devices. Never read directly: on battery it's the drain left
+/// over above what the platform model expects; on AC it's each device's remembered (or typical) draw.
+/// </summary>
+public sealed record PortsReading(IReadOnlyList<string> Devices, double Watts, PortsSource Source);
+
+public enum PortsSource { MeasuredOnBattery, Learned, Typical }
+
 public sealed record PowerSnapshot(
     DateTime Time,
     bool OnAc,
@@ -76,7 +84,9 @@ public sealed record PowerSnapshot(
     ScreenReading? Screen,
     FanReading? Fans,
     /// <summary>Platform power not attributed to the screen or fans (SSD, RAM, Wi-Fi, losses…).</summary>
-    double OtherW)
+    double OtherW,
+    /// <summary>Null when no external USB device is connected.</summary>
+    PortsReading? Ports)
 {
     public double ChargerHeadroomW => OnAc ? Math.Max(0, ChargerRatingW - ChargerW) : 0;
 }

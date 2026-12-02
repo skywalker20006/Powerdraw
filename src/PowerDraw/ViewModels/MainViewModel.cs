@@ -24,11 +24,14 @@ public sealed class MainViewModel
     public StatCard Platform { get; } = new("PLATFORM", Palette.Platform,
         "Total", "Screen", "Brightness", "Refresh rate", "Fans", "Fan speeds", "Everything else", "Source", "Calibration");
 
+    public StatCard Ports { get; } = new("USB PORTS", Palette.Ports,
+        "Output", "Devices", "Source");
+
     public ObservableCollection<StatCard> Cards { get; }
 
     public MainViewModel()
     {
-        Cards = [Source, Battery, Cpu, Gpu, Platform];
+        Cards = [Source, Battery, Cpu, Gpu, Platform, Ports];
     }
 
     public void Update(PowerSnapshot s)
@@ -106,9 +109,32 @@ public sealed class MainViewModel
         Platform["Fan speeds"] = s.Fans is { } fs ? string.Join(" · ", fs.Fans.Select(x => x.Rpm.ToString("0", Inv))) + " RPM" : "—";
         Platform["Everything else"] = W(s.OtherW);
         Platform["Source"] = s.SystemMeasured ? "Measured (battery − CPU − GPU)" : "Learned estimate";
-        Platform["Calibration"] = s.PlatformCalibrated
+        // Ports
+        if (s.Ports is { } port)
+        {
+            Ports.Subtitle = "Power going out to charge connected devices";
+            Ports["Output"] = W(port.Watts) + (port.Source == PortsSource.MeasuredOnBattery ? "" : "  est.");
+            Ports["Devices"] = string.Join(", ", port.Devices);
+            Ports["Source"] = port.Source switch
+            {
+                PortsSource.MeasuredOnBattery => "Extra battery drain",
+                PortsSource.Learned => "Remembered from battery",
+                _ => "Typical for this device",
+            };
+        }
+        else
+        {
+            Ports.Subtitle = "No phones or USB devices detected";
+            Ports["Output"] = "—";
+            Ports["Devices"] = "None";
+            Ports["Source"] = "—";
+        }
+
+        string calibration = s.PlatformCalibrated
             ? $"{s.CalibrationSamples} samples on battery"
             : "Default · unplug for a few minutes";
+        if (s.Ports is not null && !s.OnAc) calibration += " · paused (USB device)";
+        Platform["Calibration"] = calibration;
     }
 
     public static string ModeText(PowerMode mode) => mode switch

@@ -70,7 +70,7 @@ internal sealed class HistoryRenderer : IDisposable
         {
             float y = Y(v);
             ds.DrawLine(left, y, w - right, y, Math.Abs(v) < 1e-6 ? Palette.Dim.WithAlpha(0.5f) : Palette.Grid, 1);
-            ds.DrawText(v.ToString("0", Inv), new Rect(0, y - 8, left - 8, 16), Palette.Dim, _axisFmt);
+            ds.DrawText((Math.Abs(v) < 1e-6 ? 0 : v).ToString("0", Inv), new Rect(0, y - 8, left - 8, 16), Palette.Dim, _axisFmt);
         }
 
         // Charger limit, when the chart scale gets near it.

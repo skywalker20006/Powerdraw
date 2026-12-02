@@ -16,6 +16,7 @@ internal sealed class SensorHub : IDisposable
     private BatterySensor? _battery;
     private ScreenSensor? _screen;
     private AsusFanSensor? _fans;
+    private UsbPortSensor? _ports;
 
     public event Action<PowerSnapshot>? SnapshotReady;
 
@@ -36,6 +37,7 @@ internal sealed class SensorHub : IDisposable
             _battery = new BatterySensor();
             _screen = new ScreenSensor();
             _fans = new AsusFanSensor();
+            _ports = new UsbPortSensor();
 
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             do
@@ -68,7 +70,8 @@ internal sealed class SensorHub : IDisposable
         var (onAc, adequate, battery) = _battery!.Read();
         var screen = _screen!.Read();
         var fans = _fans!.Read();
-        return _estimator.Build(DateTime.Now, onAc, adequate, cpu, gpu, battery, screen, fans, PowerEstimator.IsUserActive());
+        var ports = _ports!.Read();
+        return _estimator.Build(DateTime.Now, onAc, adequate, cpu, gpu, battery, screen, fans, ports, PowerEstimator.IsUserActive());
     }
 
     public void Dispose()

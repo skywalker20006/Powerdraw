@@ -19,6 +19,7 @@ internal sealed class PowerEstimator
 
     private readonly AppSettings _settings;
     private readonly PlatformModel _model = new();
+    private readonly PortsEstimator _ports;
     private readonly Queue<(double Parts, double Drain, double[] X)> _window = new();
     private DateTime _lastSave = DateTime.UtcNow;
     private bool _dirty;
@@ -27,10 +28,11 @@ internal sealed class PowerEstimator
     {
         _settings = settings;
         _model.Load(settings);
+        _ports = new PortsEstimator(settings, () => _dirty = true);
     }
 
     public PowerSnapshot Build(DateTime now, bool onAc, bool? adequate, CpuReading? cpu, GpuReading? gpu,
-        BatteryReading? battery, ScreenRaw? screen, FanRaw? fans, bool userActive)
+        BatteryReading? battery, ScreenRaw? screen, FanRaw? fans, IReadOnlyList<PortDevice> portDevices, bool userActive)
     {
         double cpuW = cpu?.PackageW ?? 0;
         double gpuW = gpu is { Awake: true } ? gpu.PowerW ?? 0 : 0;
@@ -39,9 +41,11 @@ internal sealed class PowerEstimator
 
         bool hasBattery = battery is not null;
         double rate = battery?.RateW ?? 0; // + into battery, − out of battery
+        bool anyPorts = portDevices.Count > 0;
 
         var x = PlatformModel.FeaturesFor(screen?.BrightnessPct, fans?.Fans);
-        Calibrate(onAc, hasBattery, rate, parts, partsKnown, x, userActive);
+        // While a USB device is plugged in, the leftover drain includes its charging, so don't learn from it.
+        Calibrate(onAc, hasBattery, rate, parts, partsKnown, x, userActive && !anyPorts);
 
         PowerMode mode;
         if (!onAc) mode = PowerMode.Battery;
@@ -50,21 +54,26 @@ internal sealed class PowerEstimator
         else if (rate < -0.5) mode = PowerMode.AcAssist;
         else mode = PowerMode.AcBypass;
 
-        double platform, system, charger;
+        double platform, system, charger, portsW;
         bool measured;
+        PortsSource portsSource;
 
         if (mode == PowerMode.Battery && rate < -0.1)
         {
-            // Battery drain is the real total; whatever CPU+GPU don't account for is the platform.
+            // Battery drain is the real total; whatever CPU+GPU don't account for is platform (+ ports).
             system = Math.Max(-rate, parts);
-            platform = system - parts;
+            double leftover = system - parts;
+            portsW = _ports.UpdateOnBattery(portDevices, leftover - _model.Predict(x), userActive);
+            portsSource = PortsSource.MeasuredOnBattery;
+            platform = Math.Max(0, leftover - portsW);
             measured = true;
             charger = 0;
         }
         else
         {
+            (portsW, portsSource) = _ports.Remembered(portDevices);
             platform = _model.Predict(x);
-            system = parts + platform;
+            system = parts + platform + portsW;
             measured = false;
             charger = onAc ? Math.Max(0, system + rate) : 0;
         }
@@ -85,18 +94,23 @@ internal sealed class PowerEstimator
             attributed = platform;
         }
 
+        // Port learning doesn't go through Calibrate, so save its progress here too.
+        if (_dirty && DateTime.UtcNow - _lastSave > TimeSpan.FromSeconds(60)) Flush();
+
         return new PowerSnapshot(
             now, onAc, adequate, mode, cpu, gpu, battery,
             platform, _settings.CalibrationSamples > 0, _settings.CalibrationSamples,
             system, measured, charger, _settings.ChargerRatingW,
             hasBattery ? rate : 0,
-            screenReading, fanReading, Math.Max(0, platform - attributed));
+            screenReading, fanReading, Math.Max(0, platform - attributed),
+            anyPorts ? new PortsReading(portDevices.Select(d => d.Name).ToList(), portsW, portsSource) : null);
     }
 
     public void ResetCalibration()
     {
         _window.Clear();
         _model.Reset(_settings);
+        _settings.PortLearnedW.Clear();
         _settings.CalibrationSamples = 0;
         _settings.Save();
     }

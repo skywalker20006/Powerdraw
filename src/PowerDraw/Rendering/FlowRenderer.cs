@@ -27,17 +27,17 @@ internal sealed class FlowRenderer : IDisposable
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private readonly Random _rng = new();
-    // charger→hub, battery↔hub, hub→cpu, hub→gpu, hub→platform, platform→screen, platform→fans
-    private readonly Link[] _links = [new(), new(), new(), new(), new(), new(), new()];
+    // charger→hub, battery↔hub, hub→cpu, hub→gpu, hub→platform, platform→screen, platform→fans, hub→ports
+    private readonly Link[] _links = [new(), new(), new(), new(), new(), new(), new(), new()];
     private readonly List<Bolt> _bolts = new();
 
     private PowerSnapshot? _snapshot;
     private float _time;
 
     private readonly Smoothed _charger = new(), _battery = new(), _cpu = new(), _gpu = new(), _platform = new(), _system = new(), _soc = new(),
-        _screen = new(), _fans = new();
+        _screen = new(), _fans = new(), _portsW = new();
     private Smoothed[]? _smoothedAll;
-    private Smoothed[] _smoothed => _smoothedAll ??= [_charger, _battery, _cpu, _gpu, _platform, _system, _soc, _screen, _fans];
+    private Smoothed[] _smoothed => _smoothedAll ??= [_charger, _battery, _cpu, _gpu, _platform, _system, _soc, _screen, _fans, _portsW];
     private float _cpuPeak = 45;
 
     private GaussianBlurEffect? _blurWide, _blurTight;
@@ -178,6 +178,7 @@ internal sealed class FlowRenderer : IDisposable
             _soc.Target = (float)(s.Battery?.Percent ?? 0);
             _screen.Target = (float)(s.Screen?.Watts ?? 0);
             _fans.Target = (float)(s.Fans?.Watts ?? 0);
+            _portsW.Target = (float)(s.Ports?.Watts ?? 0);
             _cpuPeak = Math.Max(_cpuPeak, _cpu.Target);
         }
         foreach (var v in _smoothed) v.Step(dt);
@@ -291,14 +292,27 @@ internal sealed class FlowRenderer : IDisposable
             Color = Palette.Fans, Dimmed = fansStopped,
         };
 
-        foreach (var n in new[] { charger, battery, cpu, gpu, platform, screen, fans, hub })
+        // Ports hang below the core: power leaving the laptop to charge phones and other USB devices.
+        var ps = s?.Ports;
+        var ports = new Node
+        {
+            Kind = NodeKind.Ports, Pos = new(hub.Pos.X, h * 0.88f), R = satR, Visible = ps is not null,
+            Label = "USB PORTS", Value = _portsW.Value, Fraction = _portsW.Value / 15f,
+            Sub = ps is null ? "" : (ps.Devices.Count == 1 ? Shorten(ps.Devices[0], 22) : $"{ps.Devices.Count} DEVICES").ToUpperInvariant()
+                + (ps.Source == PortsSource.MeasuredOnBattery ? "" : " · EST"),
+            Color = Palette.Ports, Dimmed = ps is { Watts: < 0.05 },
+        };
+
+        foreach (var n in new[] { charger, battery, cpu, gpu, platform, screen, fans, ports, hub })
         {
             n.Fraction = Math.Clamp(n.Fraction, 0, 1);
             if (n.Kind != NodeKind.Battery && n.Fraction > 0.85f) n.Color = Palette.Lerp(n.Color, Palette.Hot, (n.Fraction - 0.85f) / 0.15f);
         }
 
-        return new Nodes(hub, charger, battery, cpu, gpu, platform, screen, fans, r);
+        return new Nodes(hub, charger, battery, cpu, gpu, platform, screen, fans, ports, r);
     }
+
+    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "…";
 
     private void UpdateLinks(PowerSnapshot? s, Nodes n)
     {
@@ -320,6 +334,26 @@ internal sealed class FlowRenderer : IDisposable
         Connect(_links[4], n.Hub, n.Platform, sourceSide: false, _platform.Value, 40, 1, n.Platform.Color, n.Platform.Visible);
         ConnectSatellite(_links[5], n.Platform, n.Screen, _screen.Value, 8);
         ConnectSatellite(_links[6], n.Platform, n.Fans, _fans.Value, 6);
+        ConnectStraight(_links[7], n.Hub, n.Ports, _portsW.Value, 15);
+    }
+
+    /// <summary>A gently curved wire straight from one node to another (used for hub → ports, directly below).</summary>
+    private static void ConnectStraight(Link l, Node from, Node to, float watts, float max)
+    {
+        var dir = Vector2.Normalize(to.Pos - from.Pos + new Vector2(1e-3f, 0));
+        var start = from.Pos + dir * (from.R + 14);
+        var end = to.Pos - dir * (to.R + 14);
+        float dist = Vector2.Distance(start, end);
+        l.P0 = start;
+        l.P1 = start + dir * dist * 0.33f;
+        l.P2 = end - dir * dist * 0.33f;
+        l.P3 = end;
+
+        l.Watts = watts;
+        l.Intensity = watts < 0.1f ? 0 : Math.Clamp(0.15f + 0.85f * watts / max, 0, 1);
+        l.Dir = watts < 0.1f ? 0 : 1;
+        l.Color = to.Color;
+        l.Visible = to.Visible;
     }
 
     /// <summary>Short wire from a parent node out to one of its satellites, entering the satellite from the left.</summary>
@@ -504,7 +538,7 @@ internal sealed class FlowRenderer : IDisposable
     /// <summary>Background, grid, dim wires, node plates and gauge tracks only change on resize or layout change.</summary>
     private void EnsureStaticLayer(ICanvasResourceCreator rc, Nodes nodes, float w, float h)
     {
-        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.Screen.Visible}|{nodes.Fans.Visible}|{nodes.R:0.0}";
+        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.Screen.Visible}|{nodes.Fans.Visible}|{nodes.Ports.Visible}|{nodes.R:0.0}";
         if (key == _staticKey) return;
         _staticKey = key;
 
@@ -713,7 +747,7 @@ internal sealed class FlowRenderer : IDisposable
         var fmt = n.Kind switch
         {
             NodeKind.Hub => _hubValueFmt!,
-            NodeKind.Screen or NodeKind.Fans => _satValueFmt!,
+            NodeKind.Screen or NodeKind.Fans or NodeKind.Ports => _satValueFmt!,
             _ => _valueFmt!,
         };
         var c = glowPass ? color.WithAlpha(n.Dimmed ? 0.2f : 0.75f) : (n.Dimmed ? Palette.Dim : Palette.Text);
@@ -723,9 +757,18 @@ internal sealed class FlowRenderer : IDisposable
     private void DrawLabels(CanvasDrawingSession ds, Node n)
     {
         DrawValue(ds, n, n.Color, glowPass: false);
-        bool satellite = n.Kind is NodeKind.Screen or NodeKind.Fans;
+        bool satellite = n.Kind is NodeKind.Screen or NodeKind.Fans or NodeKind.Ports;
         DrawCentered(ds, "W", n.Pos + new Vector2(0, n.R * (satellite ? 0.45f : 0.38f)), satellite ? _subFmt! : _unitFmt!,
             n.Color.WithAlpha(n.Dimmed ? 0.4f : 0.85f));
+
+        if (n.Kind == NodeKind.Ports)
+        {
+            // The wire comes in from above, so the labels sit beside the circle instead.
+            var side = n.Pos + new Vector2(n.R + 62, 0);
+            DrawCentered(ds, n.Label, side + new Vector2(0, -9), _satLabelFmt!, n.Dimmed ? Palette.Dim : n.Color);
+            DrawCentered(ds, n.Sub, side + new Vector2(0, 9), _subFmt!, Palette.Dim);
+            return;
+        }
 
         if (satellite)
         {
@@ -737,7 +780,8 @@ internal sealed class FlowRenderer : IDisposable
         if (n.Kind == NodeKind.Hub)
         {
             DrawCentered(ds, n.Label, n.Pos + new Vector2(0, -n.R * 0.48f), _labelFmt!, Palette.Dim);
-            DrawCentered(ds, n.Sub, n.Pos + new Vector2(0, n.R + 46), _subFmt!, n.Color.WithAlpha(0.8f));
+            // Above the core, so the wire down to USB PORTS never runs through it.
+            DrawCentered(ds, n.Sub, n.Pos + new Vector2(0, -n.R - 46), _subFmt!, n.Color.WithAlpha(0.8f));
             return;
         }
 
@@ -850,7 +894,7 @@ internal sealed class FlowRenderer : IDisposable
 
     // ------------------------------------------------------------------ types
 
-    private enum NodeKind { Hub, Charger, Battery, Cpu, Gpu, Platform, Screen, Fans }
+    private enum NodeKind { Hub, Charger, Battery, Cpu, Gpu, Platform, Screen, Fans, Ports }
 
     private sealed class Node
     {
@@ -867,9 +911,9 @@ internal sealed class FlowRenderer : IDisposable
         public Color Color;
     }
 
-    private sealed record Nodes(Node Hub, Node Charger, Node Battery, Node Cpu, Node Gpu, Node Platform, Node Screen, Node Fans, float R)
+    private sealed record Nodes(Node Hub, Node Charger, Node Battery, Node Cpu, Node Gpu, Node Platform, Node Screen, Node Fans, Node Ports, float R)
     {
-        public Node[] All { get; } = [Charger, Battery, Cpu, Gpu, Platform, Screen, Fans];
+        public Node[] All { get; } = [Charger, Battery, Cpu, Gpu, Platform, Screen, Fans, Ports];
     }
 
     private sealed class Link

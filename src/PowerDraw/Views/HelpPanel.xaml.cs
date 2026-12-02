@@ -87,6 +87,7 @@ public sealed partial class HelpPanel : UserControl
             ("Battery fuel gauge", "Windows battery API + WMI", "BATTERY", "charge / discharge W · health", Palette.BatteryCharge, true, "Smoothed by the battery firmware"),
             ("Brightness + refresh rate", "Windows display settings", "SCREEN", "watts from the learned model", Palette.Screen, false, "Brightness read, watts learned"),
             ("ASUS fan controller (ACPI)", "Fan RPM, read-only", "FANS", "watts from the learned model", Palette.Fans, false, "Speed read, watts learned"),
+            ("USB devices (Windows Plug and Play)", "Phones, drives, headsets; not mice", "USB PORTS", "watts from extra battery drain", Palette.Ports, false, "Device seen, watts worked out"),
         ];
 
         AddHeader(c, "SOURCE", 0, 0);
@@ -120,13 +121,15 @@ public sealed partial class HelpPanel : UserControl
         (string Title, string Formula, bool IsMeasured)[] battery =
         [
             ("SYSTEM total", "= battery discharge rate", true),
-            ("PLATFORM", "= SYSTEM − CPU − GPU", true),
-            ("Learn the platform model", "≈ base + a·brightness + b·fan speed³", false),
+            ("LEFTOVER", "= SYSTEM − CPU − GPU", true),
+            ("USB PORTS (if a device is plugged in)", "= LEFTOVER − model prediction", false),
+            ("Learn the platform model (no USB devices)", "≈ base + a·brightness + b·fan speed³", false),
         ];
         (string Title, string Formula, bool IsMeasured)[] ac =
         [
             ("PLATFORM", "≈ model(brightness, fan speed)", false),
-            ("SYSTEM total", "= CPU + GPU + PLATFORM", false),
+            ("USB PORTS", "≈ each device's remembered draw", false),
+            ("SYSTEM total", "= CPU + GPU + PLATFORM + PORTS", false),
             ("CHARGER output", "= SYSTEM + battery charging", false),
             ("HEADROOM", "= charger rating − CHARGER", false),
         ];
@@ -147,7 +150,8 @@ public sealed partial class HelpPanel : UserControl
         }
 
         // The learned model (bottom of the battery lane) feeds the first AC box.
-        var from = new Point(laneW + 4, top + 2 * step + boxH / 2);
+        int learnRow = battery.Length - 1;
+        var from = new Point(laneW + 4, top + learnRow * step + boxH / 2);
         var to = new Point(rightX - 4, top + boxH / 2);
         Curve(c, from, new Point(from.X + 70, from.Y), new Point(to.X - 70, to.Y), to, Estimated);
         var note = new TextBlock
@@ -156,7 +160,7 @@ public sealed partial class HelpPanel : UserControl
             Foreground = new SolidColorBrush(Estimated), Width = 100,
         };
         // Just below where the curve leaves the battery lane, clear of the line itself.
-        Place(c, note, laneW + 10, top + 2 * step + boxH / 2 + 8);
+        Place(c, note, laneW + 10, top + learnRow * step + boxH / 2 + 8);
 
         // Live CPU/GPU feed both lanes.
         var live = new TextBlock
@@ -164,10 +168,10 @@ public sealed partial class HelpPanel : UserControl
             Text = "CPU and GPU watts are always measured live, in both modes.",
             FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim),
         };
-        Place(c, live, rightX, top + 4 * step - 18);
+        Place(c, live, rightX, top + ac.Length * step - 18);
 
         c.Width = rightX + laneW;
-        c.Height = top + 4 * step;
+        c.Height = top + ac.Length * step;
     }
 
     private static void AddLaneTitle(Canvas c, string title, string detail, Color color, double x)

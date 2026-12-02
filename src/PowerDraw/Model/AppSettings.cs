@@ -20,6 +20,9 @@ public sealed class AppSettings
     public double[]? ModelT { get; set; }
     public double? ModelPriorBase { get; set; }
 
+    /// <summary>Typical watts each external USB device (by Windows container ID) was seen drawing on battery.</summary>
+    public Dictionary<string, double> PortLearnedW { get; set; } = new();
+
     private static string FolderPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PowerDraw");
 

@@ -94,6 +94,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Border Style="{StaticResource Card}">
@@ -141,6 +142,14 @@
                             <TextBlock Style="{StaticResource CardTitle}" Text="On other laptops" />
                             <TextBlock Style="{StaticResource CardText}"
                                        Text="Circles hide themselves when their sensor isn't available. GPU needs an NVIDIA graphics card. FANS needs an ASUS laptop. SCREEN needs a built-in display. CPU power needs Windows' Energy Meter counters, which most Intel laptops and some AMD laptops have." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Devices charging from your USB ports" />
+                            <TextBlock Style="{StaticResource CardText}"
+                                       Text="Windows can't report how many watts a USB port is supplying, so USB PORTS is worked out. PowerDraw notices phones, drives, headsets and other USB devices that Windows can see. Mice and keyboards are ignored because they draw almost nothing. On battery, any drain above what the platform model expects counts as port power, and each device's typical draw is remembered for when you're on AC. Until a device has been seen on battery, PowerDraw assumes a typical figure (about 5 W for a phone). Charge-only gadgets, like most power banks, don't identify themselves to Windows. Their power still shows up, but under PLATFORM → OTHER. While a USB device is connected, platform learning pauses." />
                         </StackPanel>
                     </Border>
                 </Grid>
