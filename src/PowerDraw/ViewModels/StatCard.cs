@@ -39,8 +39,19 @@ public sealed class StatCard : Bindable
     private readonly Dictionary<string, StatRow> _byLabel = new();
     private string _subtitle = "";
 
+    private readonly Color _accent;
+
+    /// <summary>Switches the card's accent between its own colour and the hidden green theme.</summary>
+    public void SetGreen(bool green)
+    {
+        var c = green ? PowerDraw.Rendering.Palette.Greenify(_accent) : _accent;
+        AccentBrush.Color = c;
+        FaintBrush.Color = Color.FromArgb(0x40, c.R, c.G, c.B);
+    }
+
     public StatCard(string title, Color accent, params string[] rows)
     {
+        _accent = accent;
         Title = title;
         AccentBrush = new SolidColorBrush(accent);
         FaintBrush = new SolidColorBrush(Color.FromArgb(0x40, accent.R, accent.G, accent.B));

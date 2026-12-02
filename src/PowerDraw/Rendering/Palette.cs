@@ -24,6 +24,16 @@ public static class Palette
     public static readonly Color BatteryIdle = Rgb(0x6E, 0xA8, 0xC8);
     public static readonly Color Hot = Rgb(0xFF, 0x4D, 0x6D);
 
+    /// <summary>Same brightness, phosphor green (the hidden "matrix" theme).</summary>
+    public static Color Greenify(Color c)
+    {
+        float luma = (0.3f * c.R + 0.59f * c.G + 0.11f * c.B) / 255f;
+        return Color.FromArgb(c.A,
+            (byte)Math.Clamp(luma * 0.15f * 255, 0, 255),
+            (byte)Math.Clamp(luma * 1.2f * 255, 0, 255),
+            (byte)Math.Clamp(luma * 0.35f * 255, 0, 255));
+    }
+
     public static Color Rgb(byte r, byte g, byte b) => Color.FromArgb(0xFF, r, g, b);
     public static Color Argb(byte a, byte r, byte g, byte b) => Color.FromArgb(a, r, g, b);
 

@@ -45,7 +45,7 @@ Grab the latest zip from [Releases](../../releases), extract it anywhere, and ru
 ## Battery-friendly by design
 
 - **Doesn't wake a sleeping GPU.** On hybrid-graphics laptops the discrete GPU powers off when idle. PowerDraw checks its power state through Plug and Play (which doesn't wake it) before talking to the NVIDIA driver, and backs off when the GPU goes idle so it can sleep again.
-- Redraws at 30 fps when focused, 15 fps in the background, and stops drawing when minimized.
+- Redraws at about 20 fps when focused, about 13 fps in the background, and stops drawing when minimized.
 - Needs **no admin rights and no kernel drivers**.
 
 ## Privacy

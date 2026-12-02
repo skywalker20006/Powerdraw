@@ -29,6 +29,11 @@ internal sealed class HistoryRenderer : IDisposable
     private GaussianBlurEffect? _blur;
     private CanvasTextFormat? _axisFmt, _legendFmt;
 
+    /// <summary>Hidden "matrix" theme.</summary>
+    public bool Green { get; set; }
+
+    private Color Tint(Color c) => Green ? Palette.Greenify(c) : c;
+
     public void Add(PowerSnapshot s)
     {
         _samples.Enqueue(s);
@@ -69,7 +74,7 @@ internal sealed class HistoryRenderer : IDisposable
         for (double v = Math.Ceiling(min / step) * step; v <= max + 1e-6; v += step)
         {
             float y = Y(v);
-            ds.DrawLine(left, y, w - right, y, Math.Abs(v) < 1e-6 ? Palette.Dim.WithAlpha(0.5f) : Palette.Grid, 1);
+            ds.DrawLine(left, y, w - right, y, Tint(Math.Abs(v) < 1e-6 ? Palette.Dim.WithAlpha(0.5f) : Palette.Grid), 1);
             ds.DrawText((Math.Abs(v) < 1e-6 ? 0 : v).ToString("0", Inv), new Rect(0, y - 8, left - 8, 16), Palette.Dim, _axisFmt);
         }
 
@@ -86,7 +91,7 @@ internal sealed class HistoryRenderer : IDisposable
         float lx = left;
         foreach (var (name, color, get) in _series)
         {
-            ds.FillCircle(lx + 4, 12, 3.5f, color);
+            ds.FillCircle(lx + 4, 12, 3.5f, Tint(color));
             string label = latest is null ? name : $"{name} {get(latest).ToString("0.0", Inv)}";
             using var layout = new CanvasTextLayout(rc, label, _legendFmt, 300, 20);
             ds.DrawTextLayout(layout, lx + 12, 4, Palette.Text.WithAlpha(0.85f));
@@ -105,7 +110,7 @@ internal sealed class HistoryRenderer : IDisposable
                 for (int i = 1; i < samples.Length; i++) pb.AddLine(new Vector2(X(i), Y(get(samples[i]))));
                 pb.EndFigure(CanvasFigureLoop.Open);
                 using var geo = CanvasGeometry.CreatePath(pb);
-                g.DrawGeometry(geo, color.WithAlpha(0.9f), 1.6f);
+                g.DrawGeometry(geo, Tint(color).WithAlpha(0.9f), 1.6f);
             }
         }
         _blur.Source = glow;

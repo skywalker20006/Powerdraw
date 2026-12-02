@@ -125,7 +125,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Text="Battery-friendly by design" />
                             <TextBlock Style="{StaticResource CardText}"
-                                       Text="Sensors are read once a second. The NVIDIA GPU is only asked for readings while it's already awake. PowerDraw checks its power state first, so it never wakes a sleeping GPU. The animation runs at 30 fps when focused, 15 fps in the background, and stops when minimized or while this page is open." />
+                                       Text="Sensors are read once a second. The NVIDIA GPU is only asked for readings while it's already awake. PowerDraw checks its power state first, so it never wakes a sleeping GPU. The animation runs at about 20 fps when focused, about 13 fps in the background, and stops when minimized or while this page is open." />
                         </StackPanel>
                     </Border>
 
@@ -149,10 +149,13 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Text="Devices charging from your USB ports" />
                             <TextBlock Style="{StaticResource CardText}"
-                                       Text="Windows can't report how many watts a USB port is supplying, so USB PORTS is worked out. PowerDraw notices phones, drives, headsets and other USB devices that Windows can see. Mice and keyboards are ignored because they draw almost nothing. On battery, any drain above what the platform model expects counts as port power, and each device's typical draw is remembered for when you're on AC. Until a device has been seen on battery, PowerDraw assumes a typical figure (about 5 W for a phone). Charge-only gadgets, like most power banks, don't identify themselves to Windows. Their power still shows up, but under PLATFORM → OTHER. While a USB device is connected, platform learning pauses." />
+                                       Text="Windows can't report how many watts a USB port is supplying, so USB PORTS has to be worked out. PowerDraw notices phones, drives, headsets and other USB devices that Windows can see. Mice and keyboards are ignored because they draw almost nothing. On battery, any drain above what the platform model expects counts as port power, and each device's typical draw is remembered for when you're on AC. Until a device has been seen on battery, PowerDraw assumes a typical figure (about 5 W for a phone). Charge-only gadgets, like most power banks, don't identify themselves to Windows. Their power still shows up, but under PLATFORM → OTHER. While a USB device is connected, platform learning pauses." />
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <TextBlock Text="V = I × R. Respect it." HorizontalAlignment="Center" Margin="0,10,0,0"
+                           FontFamily="{StaticResource VoltFont}" FontSize="10.5" CharacterSpacing="120" Foreground="#FF3A4A60" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

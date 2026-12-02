@@ -84,7 +84,7 @@ public sealed class MainViewModel
         var g = s.Gpu;
         if (g is null)
         {
-            Gpu.Subtitle = "No NVIDIA GPU detected";
+            Gpu.Subtitle = "404: GPU not found (no NVIDIA graphics detected)";
         }
         else
         {

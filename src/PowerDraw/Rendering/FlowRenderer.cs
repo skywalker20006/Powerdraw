@@ -5,6 +5,7 @@ using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
+using PowerDraw.Fun;
 using PowerDraw.Model;
 using Windows.Foundation;
 using Windows.UI;
@@ -59,6 +60,19 @@ internal sealed class FlowRenderer : IDisposable
     private float _arcR;
     private readonly Dictionary<(string, CanvasTextFormat), CanvasTextLayout> _layouts = new();
 
+    // Easter eggs.
+    private readonly EasterEggs _eggs;
+    private Vector2 _lastHubPos;
+    private float _lastHubR;
+    private bool _pendingOvercharge, _piDay, _newYear;
+    private float _flash, _dateCheckedAt, _overchargeLeft;
+    private CanvasRenderTarget? _frame, _rainAtlas;
+    private ColorMatrixEffect? _green;
+    private RainColumn[]? _rain;
+    private CanvasTextFormat? _rainFmt, _piFmt, _hudFmt;
+    private CanvasTextLayout? _hudLayout;
+    private string _hudText = "";
+
     public void SetSnapshot(PowerSnapshot snapshot) => Volatile.Write(ref _snapshot, snapshot);
 
     public void CreateResources(ICanvasResourceCreator rc)
@@ -106,6 +120,14 @@ internal sealed class FlowRenderer : IDisposable
         }
     }
 
+    public FlowRenderer(EasterEggs eggs) => _eggs = eggs;
+
+    /// <summary>True if a click at <paramref name="p"/> (in canvas DIPs) lands on the SYSTEM core.</summary>
+    public bool HitCore(Vector2 p) => _lastHubR > 0 && Vector2.Distance(p, _lastHubPos) <= _lastHubR + 10;
+
+    /// <summary>Easter egg: a burst of arcs out of the core and a quick white flash.</summary>
+    public void TriggerOvercharge() => _pendingOvercharge = true;
+
     public void Draw(CanvasDrawingSession ds, ICanvasResourceCreatorWithDpi rc, Size size, float dt)
     {
         if (_blurWide is null) CreateResources(rc);
@@ -115,21 +137,79 @@ internal sealed class FlowRenderer : IDisposable
         float w = (float)size.Width, h = (float)size.Height;
         if (w < 50 || h < 50) return;
 
+        // Date checks once a second is plenty.
+        if (_time - _dateCheckedAt > 1 || _dateCheckedAt == 0)
+        {
+            _dateCheckedAt = _time;
+            var local = EasterEggs.LocalNow();
+            _piDay = EasterEggs.IsPiDay(local);
+            _newYear = EasterEggs.IsNewYearMoment(local);
+        }
+
         var s = Volatile.Read(ref _snapshot);
         UpdateTargets(s, dt);
 
         var nodes = Layout(s, w, h);
+        _lastHubPos = nodes.Hub.Pos;
+        _lastHubR = nodes.Hub.R;
         UpdateLinks(s, nodes);
         UpdateParticles(dt);
-        SpawnBolts(nodes, dt);
+        SpawnBolts(nodes, dt, w, h);
         EnsureFonts(nodes.R);
         EnsureTargets(rc, w, h);
         foreach (var link in _links) EnsureGeometry(rc, link);
         EnsureStaticLayer(rc, nodes, w, h);
+        _tolerance = CanvasGeometry.ComputeFlatteningTolerance(rc.Dpi, 1f);
+
+        if (_pendingOvercharge)
+        {
+            _pendingOvercharge = false;
+            _overchargeLeft = 1.1f;
+            _flash = 1;
+        }
+        if (_overchargeLeft > 0)
+        {
+            // About a second of arcs bursting out of the core, strongest at the start.
+            _overchargeLeft -= dt;
+            int burst = (int)MathF.Ceiling(40 * dt * (0.5f + _overchargeLeft));
+            for (int i = 0; i < burst; i++)
+                _bolts.Add(RadialBolt(nodes.Hub, _rng.Next(3) == 0 ? Palette.Charger : Palette.Core, 0.5f, 1.9f, life: 0.3f));
+        }
+
+        if (_eggs.Matrix)
+        {
+            // Green theme: draw the scene offscreen, then recolour it on the way to the screen.
+            EnsureFrameTarget(rc, w, h);
+            using (var fs = _frame!.CreateDrawingSession())
+            {
+                fs.Clear(Palette.Background);
+                DrawScene(fs, rc, nodes, w, h, dt);
+            }
+            ds.DrawImage(_green!);
+        }
+        else
+        {
+            DrawScene(ds, rc, nodes, w, h, dt);
+        }
+
+        DrawOverlays(ds, w, h, dt);
+    }
+
+    private void DrawScene(CanvasDrawingSession ds, ICanvasResourceCreatorWithDpi rc, Nodes nodes, float w, float h, float dt)
+    {
+        // Core overload: the whole scene shakes a little.
+        var savedTransform = ds.Transform;
+        if (_eggs.OverloadActive)
+            ds.Transform = Matrix3x2.CreateTranslation(((float)_rng.NextDouble() - 0.5f) * 5, ((float)_rng.NextDouble() - 0.5f) * 5) * savedTransform;
 
         // ---- base layer: cached background + a few animated pieces ----
-        _tolerance = CanvasGeometry.ComputeFlatteningTolerance(rc.Dpi, 1f);
         ds.DrawImage(_static!);
+        if (_eggs.Matrix)
+        {
+            DrawRain(ds, w, h, dt);
+            foreach (var n in nodes.All.Append(nodes.Hub))
+                if (n.Visible) ds.FillCircle(n.Pos, n.R, Palette.Argb(0xF0, 0x06, 0x0B, 0x16));
+        }
         DrawHubHalo(ds, nodes);
         foreach (var n in nodes.All) if (n.Visible) DrawNodeRings(ds, rc, n);
         DrawNodeRings(ds, rc, nodes.Hub);
@@ -161,6 +241,130 @@ internal sealed class FlowRenderer : IDisposable
         // ---- sharp text ----
         foreach (var n in nodes.All) if (n.Visible) DrawLabels(ds, n);
         DrawLabels(ds, nodes.Hub);
+
+        ds.Transform = savedTransform;
+    }
+
+    // ------------------------------------------------------------------ easter-egg overlays
+
+    private void DrawOverlays(CanvasDrawingSession ds, float w, float h, float dt)
+    {
+        if (_flash > 0)
+        {
+            ds.FillRectangle(0, 0, w, h, Color.FromArgb((byte)(110 * _flash * _flash), 230, 251, 255));
+            _flash = Math.Max(0, _flash - dt * 1.6f);
+        }
+
+        if (_eggs.DebugHud && _eggs.DebugText.Length > 0)
+        {
+            if (_hudLayout is null || _hudText != _eggs.DebugText)
+            {
+                _hudLayout?.Dispose();
+                _hudText = _eggs.DebugText;
+                _hudFmt ??= new CanvasTextFormat { FontFamily = "Consolas", FontSize = 12.5f };
+                _hudLayout = new CanvasTextLayout(ds, _hudText, _hudFmt, 400, 200);
+            }
+            var b = _hudLayout.LayoutBounds;
+            ds.FillRoundedRectangle(10, 10, (float)b.Width + 20, (float)b.Height + 14, 6, 6, Palette.Argb(0xD8, 0x02, 0x05, 0x0A));
+            ds.DrawRoundedRectangle(10, 10, (float)b.Width + 20, (float)b.Height + 14, 6, 6, Palette.Charger.WithAlpha(0.4f), 1);
+            ds.DrawTextLayout(_hudLayout, 20, 17, Palette.Charger);
+        }
+    }
+
+    private void EnsureFrameTarget(ICanvasResourceCreatorWithDpi rc, float w, float h)
+    {
+        if (_frame is not null && Math.Abs(_frame.Size.Width - w) < 0.5 && Math.Abs(_frame.Size.Height - h) < 0.5 && Math.Abs(_frame.Dpi - rc.Dpi) < 0.1f)
+            return;
+        _frame?.Dispose();
+        _frame = new CanvasRenderTarget(rc, w, h, rc.Dpi);
+        // Luminance → green: every colour keeps its brightness but becomes phosphor green.
+        _green ??= new ColorMatrixEffect();
+        _green.ColorMatrix = new Matrix5x4
+        {
+            M11 = 0.045f, M21 = 0.0885f, M31 = 0.0165f,
+            M12 = 0.36f, M22 = 0.71f, M32 = 0.13f,
+            M13 = 0.105f, M23 = 0.2065f, M33 = 0.0385f,
+            M44 = 1,
+        };
+        _green.Source = _frame;
+        _rain = null; // re-seed columns for the new size
+    }
+
+    private const string RainGlyphs = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜ0123456789⚡";
+
+    private sealed class RainColumn
+    {
+        public float X, Y, Speed;
+        public char[] Glyphs = [];
+    }
+
+    private const int AtlasCell = 20;
+
+    /// <summary>Every rain glyph pre-rendered once (white) into one strip, so the rain is a single sprite-batch draw.</summary>
+    private void EnsureRainAtlas(ICanvasResourceCreator rc)
+    {
+        if (_rainAtlas is not null) return;
+        _rainFmt ??= new CanvasTextFormat
+        {
+            FontFamily = "Consolas", FontSize = 15,
+            HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
+        };
+        _rainAtlas = new CanvasRenderTarget(rc, RainGlyphs.Length * AtlasCell, AtlasCell, 96);
+        using var ads = _rainAtlas.CreateDrawingSession();
+        ads.Clear(Color.FromArgb(0, 0, 0, 0));
+        for (int i = 0; i < RainGlyphs.Length; i++)
+            ads.DrawText(RainGlyphs[i].ToString(), new Rect(i * AtlasCell, 0, AtlasCell, AtlasCell), Color.FromArgb(255, 255, 255, 255), _rainFmt);
+    }
+
+    /// <summary>Falling glyph columns behind the diagram (green theme only).</summary>
+    private void DrawRain(CanvasDrawingSession ds, float w, float h, float dt)
+    {
+        const float cell = 18;
+        const int trail = 10;
+        EnsureRainAtlas(ds);
+
+        if (_rain is null)
+        {
+            int cols = Math.Max(4, (int)(w / 26));
+            _rain = new RainColumn[cols];
+            for (int i = 0; i < cols; i++)
+            {
+                _rain[i] = new RainColumn
+                {
+                    X = (i + 0.5f) * w / cols,
+                    Y = (float)_rng.NextDouble() * h,
+                    Speed = 50 + (float)_rng.NextDouble() * 110,
+                    Glyphs = Enumerable.Range(0, trail).Select(_ => RainGlyphs[_rng.Next(RainGlyphs.Length)]).ToArray(),
+                };
+            }
+        }
+
+        bool batch = _spriteBatchSupported;
+        using var sb = batch ? ds.CreateSpriteBatch(CanvasSpriteSortMode.None, CanvasImageInterpolation.Linear) : null;
+        var head = new Vector4(0.9f, 1f, 0.9f, 0.75f);
+
+        foreach (var col in _rain)
+        {
+            col.Y += col.Speed * dt;
+            if (col.Y - trail * cell > h)
+            {
+                col.Y = -(float)_rng.NextDouble() * h * 0.5f;
+                col.Speed = 50 + (float)_rng.NextDouble() * 110;
+            }
+            if (_rng.NextDouble() < 0.08) col.Glyphs[_rng.Next(trail)] = RainGlyphs[_rng.Next(RainGlyphs.Length)];
+
+            for (int k = 0; k < trail; k++)
+            {
+                float y = col.Y - k * cell;
+                if (y < -cell || y > h + cell) continue;
+                int gi = RainGlyphs.IndexOf(col.Glyphs[k]);
+                var dest = new Rect(col.X - AtlasCell / 2f, y - AtlasCell / 2f, AtlasCell, AtlasCell);
+                var src = new Rect(gi * AtlasCell, 0, AtlasCell, AtlasCell);
+                var tint = k == 0 ? head : new Vector4(0.22f, 1f, 0.42f, 0.43f * (1 - k / (float)trail));
+                if (sb is not null) sb.DrawFromSpriteSheet(_rainAtlas!, dest, src, tint);
+                else ds.DrawImage(_rainAtlas!, dest, src, tint.W);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ state
@@ -307,6 +511,7 @@ internal sealed class FlowRenderer : IDisposable
         {
             n.Fraction = Math.Clamp(n.Fraction, 0, 1);
             if (n.Kind != NodeKind.Battery && n.Fraction > 0.85f) n.Color = Palette.Lerp(n.Color, Palette.Hot, (n.Fraction - 0.85f) / 0.15f);
+            if (_eggs.OverloadActive) n.Color = Palette.Lerp(n.Color, Palette.Hot, 0.75f);
         }
 
         return new Nodes(hub, charger, battery, cpu, gpu, platform, screen, fans, ports, r);
@@ -399,11 +604,12 @@ internal sealed class FlowRenderer : IDisposable
 
     private void UpdateParticles(float dt)
     {
+        float boost = _eggs.OverloadActive ? 3f : 1f;
         foreach (var l in _links)
         {
             if (l.Visible && l.Dir != 0)
             {
-                l.SpawnAcc += Math.Clamp(l.Watts * 0.7f + 2f, 0, 90) * dt;
+                l.SpawnAcc += Math.Clamp(l.Watts * 0.7f + 2f, 0, 90) * boost * dt;
                 while (l.SpawnAcc >= 1)
                 {
                     l.SpawnAcc -= 1;
@@ -428,31 +634,97 @@ internal sealed class FlowRenderer : IDisposable
         }
     }
 
-    private void SpawnBolts(Nodes n, float dt)
+    private void SpawnBolts(Nodes n, float dt, float w, float h)
     {
         for (int i = _bolts.Count - 1; i >= 0; i--)
         {
             _bolts[i].Life -= dt;
             if (_bolts[i].Life <= 0) _bolts.RemoveAt(i);
         }
-        if (_bolts.Count > 60) return;
+
+        bool overload = _eggs.OverloadActive;
+        bool tesla = _eggs.TeslaActive;
+        int cap = overload || tesla || _newYear || _overchargeLeft > 0 ? 180 : 60;
+        if (_bolts.Count > cap) return;
+        float boost = overload ? 6f : 1f;
 
         // Arcs along the wires: more watts, more crackle.
         foreach (var l in _links)
         {
-            if (!l.Visible || l.Watts < 3) continue;
-            float perSecond = Math.Min(10, 0.3f + l.Watts / 18f);
+            if (!l.Visible || (l.Watts < 3 && !overload)) continue;
+            float perSecond = Math.Min(10, 0.3f + l.Watts / 18f) * boost;
             if (_rng.NextDouble() < perSecond * dt) _bolts.Add(WireBolt(l));
         }
 
         // Crackle around the core.
-        float coreRate = 0.6f + _system.Value / 22f;
-        if (_rng.NextDouble() < coreRate * dt) _bolts.Add(RadialBolt(n.Hub, Palette.Core, 0.25f, 0.75f));
+        float coreRate = (0.6f + _system.Value / 22f) * boost;
+        if (_rng.NextDouble() < coreRate * dt) _bolts.Add(RadialBolt(n.Hub, overload ? Palette.Hot : Palette.Core, 0.25f, overload ? 1.2f : 0.75f));
 
-        // Overloaded nodes spark.
+        // Overloaded nodes spark (and during a core overload, everything does).
         foreach (var node in n.All)
-            if (node.Visible && node.Kind != NodeKind.Battery && node.Fraction > 0.7f && _rng.NextDouble() < (node.Fraction - 0.6f) * 12 * dt)
-                _bolts.Add(RadialBolt(node, node.Color, 0.15f, 0.45f));
+        {
+            if (!node.Visible || node.Kind == NodeKind.Battery && !overload) continue;
+            float rate = overload ? 3f : node.Fraction > 0.7f ? (node.Fraction - 0.6f) * 12 : 0;
+            if (_rng.NextDouble() < rate * dt) _bolts.Add(RadialBolt(node, node.Color, 0.15f, 0.45f));
+        }
+
+        // Tesla coil: arcs leap between circles.
+        if (tesla && _rng.NextDouble() < 7 * dt)
+        {
+            var visible = n.All.Append(n.Hub).Where(x => x.Visible).ToArray();
+            if (visible.Length >= 2)
+            {
+                var a = visible[_rng.Next(visible.Length)];
+                var b = visible[_rng.Next(visible.Length)];
+                if (!ReferenceEquals(a, b)) _bolts.Add(ArcBetween(a, b));
+            }
+        }
+
+        // New Year: fireworks made of lightning.
+        if (_newYear && _rng.NextDouble() < 4 * dt) Firework(w, h);
+    }
+
+    private Bolt ArcBetween(Node a, Node b)
+    {
+        const int N = 24;
+        var dir = Vector2.Normalize(b.Pos - a.Pos);
+        var normal = new Vector2(-dir.Y, dir.X);
+        var start = a.Pos + dir * (a.R + 4);
+        var end = b.Pos - dir * (b.R + 4);
+        float len = Vector2.Distance(start, end);
+        float amp = Math.Clamp(len * 0.08f, 8, 30);
+        var pts = new Vector2[N + 1];
+        for (int i = 0; i <= N; i++)
+        {
+            float u = i / (float)N;
+            pts[i] = Vector2.Lerp(start, end, u) + normal * ((float)_rng.NextDouble() * 2 - 1) * amp * MathF.Sin(MathF.PI * u);
+        }
+        float life = 0.12f + (float)_rng.NextDouble() * 0.14f;
+        return new Bolt { Points = pts, Life = life, MaxLife = life, Color = Palette.Lerp(a.Color, b.Color, 0.5f), Width = 1.6f };
+    }
+
+    private static readonly Color[] FireworkColors = [Palette.Charger, Palette.Gpu, Palette.BatteryCharge, Palette.BatteryDrain, Palette.Ports, Palette.Core];
+
+    private void Firework(float w, float h)
+    {
+        var center = new Vector2(w * (0.1f + 0.8f * (float)_rng.NextDouble()), h * (0.08f + 0.5f * (float)_rng.NextDouble()));
+        var color = FireworkColors[_rng.Next(FireworkColors.Length)];
+        int rays = 12 + _rng.Next(6);
+        for (int r = 0; r < rays; r++)
+        {
+            float angle = r * MathF.PI * 2 / rays + (float)_rng.NextDouble() * 0.3f;
+            var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            var normal = new Vector2(-dir.Y, dir.X);
+            float length = 40 + (float)_rng.NextDouble() * 60;
+            var pts = new Vector2[7];
+            for (int i = 0; i < pts.Length; i++)
+            {
+                float u = i / (float)(pts.Length - 1);
+                pts[i] = center + dir * length * u + normal * ((float)_rng.NextDouble() * 2 - 1) * 4 * u;
+            }
+            float life = 0.5f + (float)_rng.NextDouble() * 0.4f;
+            _bolts.Add(new Bolt { Points = pts, Life = life, MaxLife = life, Color = color, Width = 1.3f });
+        }
     }
 
     private Bolt WireBolt(Link l)
@@ -474,7 +746,7 @@ internal sealed class FlowRenderer : IDisposable
         return new Bolt { Points = pts, Life = life, MaxLife = life, Color = l.Color, Width = 1f + l.Intensity };
     }
 
-    private Bolt RadialBolt(Node node, Color color, float minLen, float maxLen)
+    private Bolt RadialBolt(Node node, Color color, float minLen, float maxLen, float? life = null)
     {
         const int N = 9;
         float angle = (float)(_rng.NextDouble() * Math.PI * 2);
@@ -489,8 +761,8 @@ internal sealed class FlowRenderer : IDisposable
             float bend = MathF.Sin(MathF.PI * u) * node.R * 0.12f;
             pts[i] = start + dir * length * u + normal * ((float)_rng.NextDouble() * 2 - 1) * bend;
         }
-        float life = 0.06f + (float)_rng.NextDouble() * 0.1f;
-        return new Bolt { Points = pts, Life = life, MaxLife = life, Color = color, Width = 1.2f };
+        float l = life ?? 0.06f + (float)_rng.NextDouble() * 0.1f;
+        return new Bolt { Points = pts, Life = l, MaxLife = l, Color = color, Width = 1.2f };
     }
 
     // ------------------------------------------------------------------ drawing
@@ -538,7 +810,7 @@ internal sealed class FlowRenderer : IDisposable
     /// <summary>Background, grid, dim wires, node plates and gauge tracks only change on resize or layout change.</summary>
     private void EnsureStaticLayer(ICanvasResourceCreator rc, Nodes nodes, float w, float h)
     {
-        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.Screen.Visible}|{nodes.Fans.Visible}|{nodes.Ports.Visible}|{nodes.R:0.0}";
+        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.Screen.Visible}|{nodes.Fans.Visible}|{nodes.Ports.Visible}|{nodes.R:0.0}|{_piDay}";
         if (key == _staticKey) return;
         _staticKey = key;
 
@@ -552,7 +824,23 @@ internal sealed class FlowRenderer : IDisposable
         {
             if (!n.Visible) continue;
             ds.FillCircle(n.Pos, n.R, Palette.Argb(0xF0, 0x06, 0x0B, 0x16));
-            ds.DrawGeometry(Ticks(rc, n.R, GaugeTicks), n.Pos, Palette.Wire, 2.5f, _roundCap);
+            if (_piDay) DrawPiTicks(ds, n, 0, GaugeTicks, Palette.Wire);
+            else ds.DrawGeometry(Ticks(rc, n.R, GaugeTicks), n.Pos, Palette.Wire, 2.5f, _roundCap);
+        }
+    }
+
+    /// <summary>Pi Day (March 14): gauge ticks become little π symbols.</summary>
+    private void DrawPiTicks(CanvasDrawingSession ds, Node n, int from, int to, Color color)
+    {
+        _piFmt ??= new CanvasTextFormat
+        {
+            FontFamily = "Bahnschrift", FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
+        };
+        for (int i = from; i < to; i++)
+        {
+            float a = GaugeStart + GaugeSweep * (i + 0.5f) / GaugeTicks;
+            DrawCentered(ds, "π", n.Pos + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (n.R + 9), _piFmt, color);
         }
     }
 
@@ -605,6 +893,12 @@ internal sealed class FlowRenderer : IDisposable
         int lit = (int)MathF.Round(n.Fraction * GaugeTicks);
         if (n.Fraction > 0.005f) lit = Math.Max(lit, 1);
         if (lit == 0) return;
+        if (_piDay)
+        {
+            DrawPiTicks(g, n, 0, lit - 1, color);
+            DrawPiTicks(g, n, lit - 1, lit, tip);
+            return;
+        }
         if (lit > 1)
         {
             var key = ((int)(n.R * 10), lit - 1);
@@ -825,8 +1119,10 @@ internal sealed class FlowRenderer : IDisposable
             foreach (var c in l.Strokes.Values) c.Dispose();
             l.Strokes.Clear();
         }
-        _glow?.Dispose(); _static?.Dispose();
-        _glow = _static = null;
+        _glow?.Dispose(); _static?.Dispose(); _frame?.Dispose(); _rainAtlas?.Dispose();
+        _glow = _static = _frame = _rainAtlas = null;
+        _hudLayout?.Dispose();
+        _hudLayout = null;
         _staticKey = null;
     }
 
@@ -890,6 +1186,8 @@ internal sealed class FlowRenderer : IDisposable
         ClearLayouts();
         ClearGeometryCaches();
         _dot?.Dispose();
+        _green?.Dispose();
+        _rainFmt?.Dispose(); _piFmt?.Dispose(); _hudFmt?.Dispose();
     }
 
     // ------------------------------------------------------------------ types
