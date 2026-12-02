@@ -26,6 +26,18 @@ internal sealed class EasterEggs
     private DateTime? _lastSnapshot;
     private bool _gigawattsShown, _over9000Shown, _newYearShown;
 
+    // Drake references (song titles only).
+    private static readonly TimeSpan SixGodDuration = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PlugInCooldown = TimeSpan.FromMinutes(10);
+    private bool? _wasOnAc;
+    private bool _sawBottom, _bottomShown, _takeCareShown, _lateNightShown;
+    private DateTime _lastGoingHome = DateTime.MinValue;
+    private HashSet<string>? _phones;
+
+    public DateTime SixGodUntil { get; private set; } = DateTime.MinValue;
+    public bool SixGodActive => DateTime.UtcNow < SixGodUntil;
+    public event Action? SixGodStarted;
+
     public DateTime OverloadUntil { get; private set; } = DateTime.MinValue;
     public DateTime TeslaUntil { get; private set; } = DateTime.MinValue;
     public bool Matrix { get; private set; }
@@ -83,6 +95,12 @@ internal sealed class EasterEggs
                 Matrix = !Matrix;
                 MatrixChanged?.Invoke(Matrix);
             }
+            else if (_typed.EndsWith("drizzy", StringComparison.Ordinal))
+            {
+                _typed = "";
+                SixGodUntil = DateTime.UtcNow + SixGodDuration;
+                SixGodStarted?.Invoke();
+            }
         }
     }
 
@@ -127,7 +145,62 @@ internal sealed class EasterEggs
             _newYearShown = true;
             Toast?.Invoke("Happy New Year ⚡");
         }
+
+        DrakeMoments(s);
     }
+
+    /// <summary>Song-title nods, tied to real battery, charger and USB events.</summary>
+    private void DrakeMoments(PowerSnapshot s)
+    {
+        double? pct = s.Battery?.Percent;
+
+        // "Hold On, We're Going Home": plugged in while the battery is under 40 %.
+        if (_wasOnAc == false && s.OnAc && pct is < 40 && DateTime.UtcNow - _lastGoingHome > PlugInCooldown)
+        {
+            _lastGoingHome = DateTime.UtcNow;
+            Toast?.Invoke("Hold On, We're Going Home 🔌");
+        }
+
+        // "Take Care": on battery and dropping under 30 % (once per discharge).
+        if (!s.OnAc && pct is < 30 && !_takeCareShown)
+        {
+            _takeCareShown = true;
+            Toast?.Invoke($"Take Care 🔋 {pct:0}% left");
+        }
+        if (s.OnAc) _takeCareShown = false;
+
+        // "Started From the Bottom": seen under 20 %, then charged back up until the battery stops charging
+        // (charge limit / bypass) or is full.
+        if (pct is < 20) _sawBottom = true;
+        if (_sawBottom && !_bottomShown && s.OnAc && pct is >= 50 &&
+            (s.Mode == PowerMode.AcBypass || pct >= 99))
+        {
+            _bottomShown = true;
+            Toast?.Invoke("Started From the Bottom 🔋");
+        }
+
+        // "Hotline Bling": a phone was plugged into a USB port (not ones already connected at launch).
+        var phones = s.Ports?.Phones ?? [];
+        if (_phones is not null)
+        {
+            var newPhone = phones.FirstOrDefault(p => !_phones.Contains(p));
+            if (newPhone is not null) Toast?.Invoke($"Hotline Bling 📱 {newPhone} connected");
+        }
+        _phones = new HashSet<string>(phones);
+
+        // "Marvins Room": using PowerDraw between 1 and 5 AM.
+        var local = LocalNow();
+        if (!_lateNightShown && local.Hour is >= 1 and < 5)
+        {
+            _lateNightShown = true;
+            Toast?.Invoke("Marvins Room hours 🌙 Maybe get some sleep.");
+        }
+
+        _wasOnAc = s.OnAc;
+    }
+
+    /// <summary>"Nothing Was the Same": after the calibration is reset.</summary>
+    public void OnCalibrationReset() => Toast?.Invoke("Nothing Was the Same.");
 
     // ------------------------------------------------------------------ dates
 

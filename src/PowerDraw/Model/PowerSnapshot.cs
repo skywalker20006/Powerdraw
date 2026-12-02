@@ -56,7 +56,7 @@ public sealed record FanReading(IReadOnlyList<(string Name, int Rpm)> Fans, doub
 /// Power going out through the USB ports to connected devices. Never read directly: on battery it's the drain left
 /// over above what the platform model expects; on AC it's each device's remembered (or typical) draw.
 /// </summary>
-public sealed record PortsReading(IReadOnlyList<string> Devices, double Watts, PortsSource Source);
+public sealed record PortsReading(IReadOnlyList<string> Devices, double Watts, PortsSource Source, IReadOnlyList<string> Phones);
 
 public enum PortsSource { MeasuredOnBattery, Learned, Typical }
 

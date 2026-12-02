@@ -67,7 +67,19 @@ public sealed partial class MainWindow : Window
         _toastTimer = DispatcherQueue.CreateTimer();
         _toastTimer.Interval = TimeSpan.FromSeconds(4.5);
         _toastTimer.IsRepeating = false;
-        _toastTimer.Tick += (_, _) => ToastHost.Opacity = 0;
+        _toastTimer.Tick += (_, _) =>
+        {
+            // Show the next queued message, or fade out.
+            if (_toastQueue.Count > 0)
+            {
+                ToastText.Text = _toastQueue.Dequeue();
+                _toastTimer.Start();
+            }
+            else
+            {
+                ToastHost.Opacity = 0;
+            }
+        };
 
         _hub = new SensorHub(_settings);
         _hub.SnapshotReady += OnSnapshot;
@@ -128,11 +140,18 @@ public sealed partial class MainWindow : Window
         if (_flow.HitCore(new System.Numerics.Vector2((float)p.X, (float)p.Y))) _eggs.OnCoreClick();
     }
 
+    private readonly Queue<string> _toastQueue = new();
+
     private void ShowToast(string message)
     {
+        if (_toastTimer.IsRunning)
+        {
+            // One is already showing: queue this one so neither gets lost.
+            if (_toastQueue.Count < 5) _toastQueue.Enqueue(message);
+            return;
+        }
         ToastText.Text = message;
         ToastHost.Opacity = 1;
-        _toastTimer.Stop();
         _toastTimer.Start();
     }
 
@@ -283,7 +302,11 @@ public sealed partial class MainWindow : Window
         _settings.Save();
     }
 
-    private void ResetCalibration_Click(object sender, RoutedEventArgs e) => _hub.ResetCalibration();
+    private void ResetCalibration_Click(object sender, RoutedEventArgs e)
+    {
+        _hub.ResetCalibration();
+        _eggs.OnCalibrationReset();
+    }
 
     private void HelpButton_Click(object sender, RoutedEventArgs e)
     {

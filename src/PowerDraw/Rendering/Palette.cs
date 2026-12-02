@@ -19,6 +19,7 @@ public static class Palette
     public static readonly Color Screen = Rgb(0xB8, 0xF0, 0xFF);
     public static readonly Color Fans = Rgb(0x4F, 0xE3, 0xC1);
     public static readonly Color Ports = Rgb(0xFF, 0x8A, 0xD8);
+    public static readonly Color Gold = Rgb(0xE8, 0xB6, 0x4C);
     public static readonly Color BatteryCharge = Rgb(0x5C, 0xFF, 0xB8);
     public static readonly Color BatteryDrain = Rgb(0xFF, 0xB5, 0x47);
     public static readonly Color BatteryIdle = Rgb(0x6E, 0xA8, 0xC8);

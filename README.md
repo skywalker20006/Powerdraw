@@ -16,7 +16,7 @@ A live power-flow monitor for Windows laptops. See where every watt goes: from t
 | **Platform** (screen, SSD, RAM, fans, Wi-Fi, losses) | Learned automatically while on battery | Estimated on AC |
 | **Screen** watts | Brightness + refresh rate are read; watts come from the learned platform model | Estimated |
 | **Fans** watts (ASUS laptops) | Fan RPM is read from the ASUS ACPI interface, read-only; watts come from the model | Estimated |
-| **USB ports** output (phones, drives…) | Connected devices are detected; watts are the extra battery drain on battery, and remembered per device on AC | Estimated |
+| **USB ports** output (phones, drives…) | Connected devices are detected. On battery, watts are how much the drain rose when the device was plugged in; on AC, each device's remembered draw is used | Estimated |
 
 Click the **?** button in the app's title bar for a diagram showing exactly where each number comes from and which ones are estimates.
 

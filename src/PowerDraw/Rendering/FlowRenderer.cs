@@ -225,6 +225,7 @@ internal sealed class FlowRenderer : IDisposable
             DrawParticles(g);
             foreach (var n in nodes.All) if (n.Visible) DrawNodeGlow(g, rc, n);
             DrawHubGlow(g, rc, nodes.Hub);
+            if (_eggs.SixGodActive) DrawSixGodGlow(g, rc, nodes.Hub);
             foreach (var b in _bolts) DrawBolt(g, b);
 
             // Neon copies of the numbers.
@@ -241,8 +242,105 @@ internal sealed class FlowRenderer : IDisposable
         // ---- sharp text ----
         foreach (var n in nodes.All) if (n.Visible) DrawLabels(ds, n);
         DrawLabels(ds, nodes.Hub);
+        if (_eggs.SixGodActive) DrawOwl(ds, rc, nodes.Hub, glowPass: false);
 
         ds.Transform = savedTransform;
+    }
+
+    // ------------------------------------------------------------------ "drizzy": 6 GOD mode
+
+    /// <summary>Seconds since 6 GOD mode started (it lasts 10 s).</summary>
+    private float SixGodElapsed => 10f - (float)(_eggs.SixGodUntil - DateTime.UtcNow).TotalSeconds;
+
+    /// <summary>Gold rings rippling out of the core, plus the owl's glow.</summary>
+    private void DrawSixGodGlow(CanvasDrawingSession g, ICanvasResourceCreator rc, Node hub)
+    {
+        for (int k = 0; k < 3; k++)
+        {
+            float phase = (_time * 0.7f + k / 3f) % 1f;
+            g.DrawCircle(hub.Pos, hub.R * (1.05f + 1.3f * phase), Palette.Gold.WithAlpha(0.75f * (1 - phase)), 2.2f);
+        }
+        DrawOwl(g, rc, hub, glowPass: true);
+    }
+
+    /// <summary>
+    /// An original line-art owl (not anyone's logo) perched on top of the core: ear tufts, big round eyes,
+    /// a small beak, folded wings and a few chest feathers. It pops in over a third of a second.
+    /// </summary>
+    private void DrawOwl(CanvasDrawingSession ds, ICanvasResourceCreator rc, Node hub, bool glowPass)
+    {
+        float pop = Math.Clamp(SixGodElapsed / 0.3f, 0, 1);
+        float fade = Math.Clamp((float)(_eggs.SixGodUntil - DateTime.UtcNow).TotalSeconds / 0.5f, 0, 1);
+        float s = hub.R * 0.9f * (0.6f + 0.4f * pop);
+        var b = hub.Pos - new Vector2(0, hub.R + 2); // feet on the top of the ring
+        Vector2 P(float x, float y) => b + new Vector2(x * s, -y * s);
+
+        var gold = Palette.Gold.WithAlpha((glowPass ? 0.8f : 1f) * fade);
+        float width = glowPass ? 2.6f : 1.6f;
+
+        if (!glowPass)
+        {
+            // Dark body so the owl reads clearly over the arcs behind it.
+            ds.FillEllipse(P(0, 0.5f), 0.33f * s, 0.46f * s, Palette.Argb((byte)(240 * fade), 0x0A, 0x08, 0x05));
+        }
+
+        using var pb = new CanvasPathBuilder(rc);
+
+        // Body outline with ear tufts: one closed figure.
+        pb.BeginFigure(P(0, 0.02f));
+        pb.AddCubicBezier(P(0.36f, 0.04f), P(0.36f, 0.62f), P(0.27f, 0.78f));
+        pb.AddLine(P(0.22f, 0.98f));                       // right tuft tip
+        pb.AddLine(P(0.10f, 0.84f));
+        pb.AddCubicBezier(P(0.05f, 0.86f), P(-0.05f, 0.86f), P(-0.10f, 0.84f));
+        pb.AddLine(P(-0.22f, 0.98f));                      // left tuft tip
+        pb.AddLine(P(-0.27f, 0.78f));
+        pb.AddCubicBezier(P(-0.36f, 0.62f), P(-0.36f, 0.04f), P(0, 0.02f));
+        pb.EndFigure(CanvasFigureLoop.Closed);
+
+        // Folded wings.
+        pb.BeginFigure(P(-0.27f, 0.55f));
+        pb.AddCubicBezier(P(-0.17f, 0.45f), P(-0.15f, 0.25f), P(-0.20f, 0.10f));
+        pb.EndFigure(CanvasFigureLoop.Open);
+        pb.BeginFigure(P(0.27f, 0.55f));
+        pb.AddCubicBezier(P(0.17f, 0.45f), P(0.15f, 0.25f), P(0.20f, 0.10f));
+        pb.EndFigure(CanvasFigureLoop.Open);
+
+        // Beak.
+        pb.BeginFigure(P(-0.045f, 0.60f));
+        pb.AddLine(P(0, 0.50f));
+        pb.AddLine(P(0.045f, 0.60f));
+        pb.EndFigure(CanvasFigureLoop.Open);
+
+        // Chest feathers: three small chevrons.
+        foreach (var (x, y) in new[] { (-0.07f, 0.36f), (0.07f, 0.36f), (0f, 0.24f) })
+        {
+            pb.BeginFigure(P(x - 0.04f, y + 0.03f));
+            pb.AddLine(P(x, y));
+            pb.AddLine(P(x + 0.04f, y + 0.03f));
+            pb.EndFigure(CanvasFigureLoop.Open);
+        }
+
+        // Feet gripping the ring.
+        foreach (float fx in new[] { -0.09f, 0.09f })
+        {
+            pb.BeginFigure(P(fx - 0.04f, -0.02f));
+            pb.AddLine(P(fx, 0.04f));
+            pb.AddLine(P(fx + 0.04f, -0.02f));
+            pb.EndFigure(CanvasFigureLoop.Open);
+        }
+
+        using var geo = CanvasGeometry.CreatePath(pb);
+        ds.DrawGeometry(geo, gold, width, _roundCap);
+
+        // Big round eyes that blink once in a while.
+        bool blink = (_time % 3.2f) < 0.12f;
+        foreach (float ex in new[] { -0.12f, 0.12f })
+        {
+            var eye = P(ex, 0.66f);
+            ds.DrawCircle(eye, 0.10f * s, gold, width);
+            if (blink) ds.DrawLine(eye - new Vector2(0.07f * s, 0), eye + new Vector2(0.07f * s, 0), gold, width);
+            else ds.FillCircle(eye, 0.04f * s, glowPass ? gold : Palette.Core.WithAlpha(fade));
+        }
     }
 
     // ------------------------------------------------------------------ easter-egg overlays
@@ -400,9 +498,11 @@ internal sealed class FlowRenderer : IDisposable
         var hub = new Node
         {
             Kind = NodeKind.Hub, Pos = new(w * 0.46f, h * 0.52f), R = r * 1.3f, Visible = true,
-            Label = "SYSTEM", Value = _system.Value, Fraction = (float)Math.Clamp(_system.Value / (s?.ChargerRatingW ?? 240), 0, 1),
-            Sub = s is null ? "STARTING" : s.SystemMeasured ? "MEASURED" : "ESTIMATED",
-            Color = Palette.Charger,
+            Label = _eggs.SixGodActive ? "6 GOD" : "SYSTEM",
+            Value = _system.Value, Fraction = (float)Math.Clamp(_system.Value / (s?.ChargerRatingW ?? 240), 0, 1),
+            // The owl perches where this label normally sits, so it steps aside in 6 GOD mode.
+            Sub = _eggs.SixGodActive ? "" : s is null ? "STARTING" : s.SystemMeasured ? "MEASURED" : "ESTIMATED",
+            Color = _eggs.SixGodActive ? Palette.Gold : Palette.Charger,
         };
 
         float ratingW = (float)(s?.ChargerRatingW ?? 240);
@@ -1073,7 +1173,7 @@ internal sealed class FlowRenderer : IDisposable
 
         if (n.Kind == NodeKind.Hub)
         {
-            DrawCentered(ds, n.Label, n.Pos + new Vector2(0, -n.R * 0.48f), _labelFmt!, Palette.Dim);
+            DrawCentered(ds, n.Label, n.Pos + new Vector2(0, -n.R * 0.48f), _labelFmt!, _eggs.SixGodActive ? Palette.Gold : Palette.Dim);
             // Above the core, so the wire down to USB PORTS never runs through it.
             DrawCentered(ds, n.Sub, n.Pos + new Vector2(0, -n.R - 46), _subFmt!, n.Color.WithAlpha(0.8f));
             return;

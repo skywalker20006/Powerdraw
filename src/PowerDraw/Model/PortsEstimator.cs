@@ -21,6 +21,8 @@ internal sealed class PortsEstimator
 
     private readonly AppSettings _settings;
     private readonly Action _changed;
+    private const double BiasAlpha = 0.03;         // ~30 s memory of the model's current error
+    private double _bias = double.NaN;
     private string _signature = "";
     private double _ema;
     private DateTime _since;
@@ -36,9 +38,14 @@ internal sealed class PortsEstimator
     {
         if (devices.Count == 0)
         {
+            // Nothing plugged in: any leftover is just how far off the platform model is right now.
+            // Track it, so that once a device connects only the *change* counts as port power.
+            _bias = double.IsNaN(_bias) ? excessW : _bias + BiasAlpha * (excessW - _bias);
+            _bias = Math.Clamp(_bias, -10, 10);
             _signature = "";
             return 0;
         }
+        if (!double.IsNaN(_bias)) excessW -= _bias;
 
         string signature = string.Join("|", devices.Select(d => d.Id));
         if (signature != _signature)

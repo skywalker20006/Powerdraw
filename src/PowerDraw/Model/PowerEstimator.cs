@@ -20,6 +20,10 @@ internal sealed class PowerEstimator
     private readonly AppSettings _settings;
     private readonly PlatformModel _model = new();
     private readonly PortsEstimator _ports;
+
+    // CPU+GPU watts smoothed to roughly match how slowly the battery's reported rate responds (~6 s).
+    private const double PartsLagAlpha = 0.15;
+    private double _partsLagged = double.NaN;
     private readonly Queue<(double Parts, double Drain, double[] X)> _window = new();
     private DateTime _lastSave = DateTime.UtcNow;
     private bool _dirty;
@@ -42,6 +46,7 @@ internal sealed class PowerEstimator
         bool hasBattery = battery is not null;
         double rate = battery?.RateW ?? 0; // + into battery, − out of battery
         bool anyPorts = portDevices.Count > 0;
+        _partsLagged = double.IsNaN(_partsLagged) ? parts : _partsLagged + PartsLagAlpha * (parts - _partsLagged);
 
         var x = PlatformModel.FeaturesFor(screen?.BrightnessPct, fans?.Fans);
         // While a USB device is plugged in, the leftover drain includes its charging, so don't learn from it.
@@ -63,7 +68,10 @@ internal sealed class PowerEstimator
             // Battery drain is the real total; whatever CPU+GPU don't account for is platform (+ ports).
             system = Math.Max(-rate, parts);
             double leftover = system - parts;
-            portsW = _ports.UpdateOnBattery(portDevices, leftover - _model.Predict(x), userActive);
+            // The battery reports its drain a few seconds late, while CPU/GPU watts are instant. Compare the drain
+            // with equally delayed CPU/GPU figures, or a load that just stopped would look like port power.
+            double laggedLeftover = -rate - _partsLagged;
+            portsW = _ports.UpdateOnBattery(portDevices, laggedLeftover - _model.Predict(x), userActive);
             portsSource = PortsSource.MeasuredOnBattery;
             platform = Math.Max(0, leftover - portsW);
             measured = true;
@@ -103,7 +111,10 @@ internal sealed class PowerEstimator
             system, measured, charger, _settings.ChargerRatingW,
             hasBattery ? rate : 0,
             screenReading, fanReading, Math.Max(0, platform - attributed),
-            anyPorts ? new PortsReading(portDevices.Select(d => d.Name).ToList(), portsW, portsSource) : null);
+            anyPorts
+                ? new PortsReading(portDevices.Select(d => d.Name).ToList(), portsW, portsSource,
+                    portDevices.Where(d => d.Kind == PortDeviceKind.Phone).Select(d => d.Name).ToList())
+                : null);
     }
 
     public void ResetCalibration()
