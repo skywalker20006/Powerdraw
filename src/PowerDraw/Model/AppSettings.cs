@@ -15,6 +15,11 @@ public sealed class AppSettings
 
     public int CalibrationSamples { get; set; }
 
+    /// <summary>Platform model training data (see <see cref="PlatformModel"/>).</summary>
+    public double[]? ModelS { get; set; }
+    public double[]? ModelT { get; set; }
+    public double? ModelPriorBase { get; set; }
+
     private static string FolderPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PowerDraw");
 

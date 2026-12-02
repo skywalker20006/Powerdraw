@@ -46,6 +46,12 @@ public sealed record BatteryReading(
     double? VoltageV,
     string Status);
 
+/// <summary>Built-in screen: brightness and refresh rate are read; watts are estimated by the platform model.</summary>
+public sealed record ScreenReading(double BrightnessPct, double? RefreshHz, double Watts, bool Confident);
+
+/// <summary>Fans: speeds are read (ASUS); watts are estimated by the platform model.</summary>
+public sealed record FanReading(IReadOnlyList<(string Name, int Rpm)> Fans, double Watts, bool Confident);
+
 public sealed record PowerSnapshot(
     DateTime Time,
     bool OnAc,
@@ -66,7 +72,11 @@ public sealed record PowerSnapshot(
     double ChargerW,
     double ChargerRatingW,
     /// <summary>Watts flowing into the battery (negative = out of the battery).</summary>
-    double BatteryFlowW)
+    double BatteryFlowW,
+    ScreenReading? Screen,
+    FanReading? Fans,
+    /// <summary>Platform power not attributed to the screen or fans (SSD, RAM, Wi-Fi, losses…).</summary>
+    double OtherW)
 {
     public double ChargerHeadroomW => OnAc ? Math.Max(0, ChargerRatingW - ChargerW) : 0;
 }

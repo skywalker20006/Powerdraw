@@ -22,7 +22,7 @@ public sealed class MainViewModel
         "Board power", "Power limit (now)", "Power limit (max)", "Load", "Temperature", "Core clock", "Memory clock", "State");
 
     public StatCard Platform { get; } = new("PLATFORM", Palette.Platform,
-        "Screen, SSD, RAM, fans…", "Source", "Calibration");
+        "Total", "Screen", "Brightness", "Refresh rate", "Fans", "Fan speeds", "Everything else", "Source", "Calibration");
 
     public ObservableCollection<StatCard> Cards { get; }
 
@@ -98,7 +98,13 @@ public sealed class MainViewModel
 
         // Platform
         Platform.Subtitle = "Everything except CPU and discrete GPU";
-        Platform["Screen, SSD, RAM, fans…"] = W(s.PlatformW);
+        Platform["Total"] = W(s.PlatformW);
+        Platform["Screen"] = s.Screen is { } sc ? W(sc.Watts) + (sc.Confident ? "  est." : "  learning") : "—";
+        Platform["Brightness"] = s.Screen is { } sb ? Pct(sb.BrightnessPct) : "—";
+        Platform["Refresh rate"] = s.Screen?.RefreshHz is { } hz ? hz.ToString("0", Inv) + " Hz" : "—";
+        Platform["Fans"] = s.Fans is { } fan ? W(fan.Watts) + (fan.Confident ? "  est." : "  learning") : "—";
+        Platform["Fan speeds"] = s.Fans is { } fs ? string.Join(" · ", fs.Fans.Select(x => x.Rpm.ToString("0", Inv))) + " RPM" : "—";
+        Platform["Everything else"] = W(s.OtherW);
         Platform["Source"] = s.SystemMeasured ? "Measured (battery − CPU − GPU)" : "Learned estimate";
         Platform["Calibration"] = s.PlatformCalibrated
             ? $"{s.CalibrationSamples} samples on battery"

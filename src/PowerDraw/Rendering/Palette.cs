@@ -16,6 +16,8 @@ public static class Palette
     public static readonly Color Cpu = Rgb(0x3A, 0xC8, 0xFF);
     public static readonly Color Gpu = Rgb(0x9D, 0x7B, 0xFF);
     public static readonly Color Platform = Rgb(0x4C, 0x8D, 0xFF);
+    public static readonly Color Screen = Rgb(0xB8, 0xF0, 0xFF);
+    public static readonly Color Fans = Rgb(0x4F, 0xE3, 0xC1);
     public static readonly Color BatteryCharge = Rgb(0x5C, 0xFF, 0xB8);
     public static readonly Color BatteryDrain = Rgb(0xFF, 0xB5, 0x47);
     public static readonly Color BatteryIdle = Rgb(0x6E, 0xA8, 0xC8);

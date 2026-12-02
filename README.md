@@ -14,12 +14,16 @@ A live power-flow monitor for Windows laptops. See where every watt goes: from t
 | **Total system draw on battery** | Battery discharge rate | Measured |
 | **Charger output on AC** | CPU + GPU + platform + battery charging | **Estimated** |
 | **Platform** (screen, SSD, RAM, fans, Wi-Fi, losses) | Learned automatically while on battery | Estimated on AC |
+| **Screen** watts | Brightness + refresh rate are read; watts come from the learned platform model | Estimated |
+| **Fans** watts (ASUS laptops) | Fan RPM is read from the ASUS ACPI interface, read-only; watts come from the model | Estimated |
 
 It also recognises the power mode: **on battery**, **AC bypass** (battery idle at its charge limit, charger powering everything), **AC charging**, and **AC + battery assist** (load is higher than the charger can deliver).
 
 ### Why charger output is an estimate
 
 Windows doesn't report how many watts are coming out of the charger. So when you're on battery, PowerDraw learns how much your "platform" uses (total battery drain minus CPU minus GPU). On AC it adds that back to the live CPU and GPU readings. Run on battery for a few minutes once and the estimate calibrates itself.
+
+The platform model also learns how that power depends on screen brightness and fan speed. That's what the small SCREEN and FANS circles show. They start from typical laptop figures, marked "learning". The model separates them more precisely once it has seen your brightness and fan speeds change while on battery. Calibration pauses after a minute without keyboard or mouse input, because the screen may be dimmed or off.
 
 ## Download
 

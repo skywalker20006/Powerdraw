@@ -27,20 +27,24 @@ internal sealed class FlowRenderer : IDisposable
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private readonly Random _rng = new();
-    private readonly Link[] _links = [new(), new(), new(), new(), new()];
+    // charger→hub, battery↔hub, hub→cpu, hub→gpu, hub→platform, platform→screen, platform→fans
+    private readonly Link[] _links = [new(), new(), new(), new(), new(), new(), new()];
     private readonly List<Bolt> _bolts = new();
 
     private PowerSnapshot? _snapshot;
     private float _time;
 
-    private readonly Smoothed _charger = new(), _battery = new(), _cpu = new(), _gpu = new(), _platform = new(), _system = new(), _soc = new();
+    private readonly Smoothed _charger = new(), _battery = new(), _cpu = new(), _gpu = new(), _platform = new(), _system = new(), _soc = new(),
+        _screen = new(), _fans = new();
+    private Smoothed[]? _smoothedAll;
+    private Smoothed[] _smoothed => _smoothedAll ??= [_charger, _battery, _cpu, _gpu, _platform, _system, _soc, _screen, _fans];
     private float _cpuPeak = 45;
 
     private GaussianBlurEffect? _blurWide, _blurTight;
     private CanvasStrokeStyle? _dash, _roundCap;
     private CanvasRadialGradientBrush? _halo, _vignette;
     private int _fontKey = -1;
-    private CanvasTextFormat? _valueFmt, _unitFmt, _labelFmt, _subFmt, _hubValueFmt;
+    private CanvasTextFormat? _valueFmt, _unitFmt, _labelFmt, _subFmt, _hubValueFmt, _satValueFmt, _satLabelFmt;
     private CanvasRenderTarget? _dot;
     private bool _spriteBatchSupported;
 
@@ -172,9 +176,11 @@ internal sealed class FlowRenderer : IDisposable
             _platform.Target = (float)s.PlatformW;
             _system.Target = (float)s.SystemW;
             _soc.Target = (float)(s.Battery?.Percent ?? 0);
+            _screen.Target = (float)(s.Screen?.Watts ?? 0);
+            _fans.Target = (float)(s.Fans?.Watts ?? 0);
             _cpuPeak = Math.Max(_cpuPeak, _cpu.Target);
         }
-        foreach (var v in new[] { _charger, _battery, _cpu, _gpu, _platform, _system, _soc }) v.Step(dt);
+        foreach (var v in _smoothed) v.Step(dt);
     }
 
     private Nodes Layout(PowerSnapshot? s, float w, float h)
@@ -226,7 +232,11 @@ internal sealed class FlowRenderer : IDisposable
             Color = batteryColor,
         };
 
-        float loadX = w * 0.82f;
+        bool hasScreen = s?.Screen is not null;
+        bool hasFans = s?.Fans is not null;
+        bool satellites = hasScreen || hasFans;
+
+        float loadX = satellites ? w * 0.74f : w * 0.82f;
         var cpu = new Node
         {
             Kind = NodeKind.Cpu, Pos = new(loadX, hasGpu ? h * 0.18f : h * 0.32f), R = r, Visible = true,
@@ -239,7 +249,7 @@ internal sealed class FlowRenderer : IDisposable
         float gpuMax = (float)(gs?.MaxLimitW ?? gs?.LimitW ?? 140);
         var gpu = new Node
         {
-            Kind = NodeKind.Gpu, Pos = new(loadX, h * 0.52f), R = r, Visible = hasGpu,
+            Kind = NodeKind.Gpu, Pos = new(loadX, satellites ? h * 0.485f : h * 0.52f), R = r, Visible = hasGpu,
             Label = "GPU", Value = _gpu.Value, Fraction = _gpu.Value / Math.Max(1, gpuMax),
             Sub = gs is null ? "" : !gs.Awake ? "ASLEEP" :
                 gs.TemperatureC is { } t ? $"{t.ToString("0", Inv)} °C · {(gs.UtilizationPct ?? 0).ToString("0", Inv)} %" : gs.Status.ToUpperInvariant(),
@@ -248,19 +258,46 @@ internal sealed class FlowRenderer : IDisposable
 
         var platform = new Node
         {
-            Kind = NodeKind.Platform, Pos = new(loadX, hasGpu ? h * 0.83f : h * 0.72f), R = r, Visible = true,
+            Kind = NodeKind.Platform, Pos = new(loadX, hasGpu ? (satellites ? h * 0.80f : h * 0.83f) : h * 0.72f), R = r, Visible = true,
             Label = "PLATFORM", Value = _platform.Value, Fraction = _platform.Value / 40f,
-            Sub = s is null ? "" : s.SystemMeasured ? "SCREEN · SSD · FANS" : "SCREEN · SSD · EST",
+            Sub = s is null ? "" : satellites
+                ? $"OTHER {s.OtherW.ToString("0.0", Inv)} W" + (s.SystemMeasured ? "" : " · EST")
+                : s.SystemMeasured ? "SCREEN · SSD · FANS" : "SCREEN · SSD · EST",
             Color = Palette.Platform,
         };
 
-        foreach (var n in new[] { charger, battery, cpu, gpu, platform, hub })
+        // Satellites hanging off the platform: screen above-right, fans below-right.
+        float satX = w * 0.925f;
+        float satR = Math.Max(22f, r * 0.62f);
+        float screenY = hasFans ? platform.Pos.Y - h * 0.155f : platform.Pos.Y;
+        float fansY = hasScreen ? platform.Pos.Y + h * 0.105f : platform.Pos.Y;
+
+        var sc = s?.Screen;
+        var screen = new Node
+        {
+            Kind = NodeKind.Screen, Pos = new(satX, screenY), R = satR, Visible = hasScreen,
+            Label = "SCREEN", Value = _screen.Value, Fraction = _screen.Value / 8f,
+            Sub = sc is null ? "" : $"{sc.BrightnessPct.ToString("0", Inv)} %" + (sc.RefreshHz is { } hz ? $" · {hz.ToString("0", Inv)} HZ" : ""),
+            Color = Palette.Screen,
+        };
+
+        var fs = s?.Fans;
+        bool fansStopped = fs is not null && fs.Fans.All(f => f.Rpm == 0);
+        var fans = new Node
+        {
+            Kind = NodeKind.Fans, Pos = new(satX, fansY), R = satR, Visible = hasFans,
+            Label = "FANS", Value = _fans.Value, Fraction = _fans.Value / 6f,
+            Sub = fs is null ? "" : fansStopped ? "STOPPED" : string.Join(" · ", fs.Fans.Select(f => f.Rpm.ToString("0", Inv))) + " RPM",
+            Color = Palette.Fans, Dimmed = fansStopped,
+        };
+
+        foreach (var n in new[] { charger, battery, cpu, gpu, platform, screen, fans, hub })
         {
             n.Fraction = Math.Clamp(n.Fraction, 0, 1);
             if (n.Kind != NodeKind.Battery && n.Fraction > 0.85f) n.Color = Palette.Lerp(n.Color, Palette.Hot, (n.Fraction - 0.85f) / 0.15f);
         }
 
-        return new Nodes(hub, charger, battery, cpu, gpu, platform, r);
+        return new Nodes(hub, charger, battery, cpu, gpu, platform, screen, fans, r);
     }
 
     private void UpdateLinks(PowerSnapshot? s, Nodes n)
@@ -281,6 +318,27 @@ internal sealed class FlowRenderer : IDisposable
         Connect(_links[2], n.Hub, n.Cpu, sourceSide: false, _cpu.Value, _cpuPeak, 1, n.Cpu.Color, n.Cpu.Visible);
         Connect(_links[3], n.Hub, n.Gpu, sourceSide: false, _gpu.Value, gpuMax, 1, n.Gpu.Color, n.Gpu.Visible);
         Connect(_links[4], n.Hub, n.Platform, sourceSide: false, _platform.Value, 40, 1, n.Platform.Color, n.Platform.Visible);
+        ConnectSatellite(_links[5], n.Platform, n.Screen, _screen.Value, 8);
+        ConnectSatellite(_links[6], n.Platform, n.Fans, _fans.Value, 6);
+    }
+
+    /// <summary>Short wire from a parent node out to one of its satellites, entering the satellite from the left.</summary>
+    private static void ConnectSatellite(Link l, Node parent, Node child, float watts, float max)
+    {
+        var dir = Vector2.Normalize(child.Pos - parent.Pos + new Vector2(1e-3f, 0));
+        var start = parent.Pos + dir * (parent.R + 14);
+        var end = child.Pos - new Vector2(child.R + 14, 0);
+        float dist = Vector2.Distance(start, end);
+        l.P0 = start;
+        l.P1 = start + dir * dist * 0.35f;
+        l.P2 = end - new Vector2(dist * 0.45f, 0);
+        l.P3 = end;
+
+        l.Watts = watts;
+        l.Intensity = watts < 0.1f ? 0 : Math.Clamp(0.15f + 0.85f * watts / max, 0, 1);
+        l.Dir = watts < 0.1f ? 0 : 1;
+        l.Color = child.Color;
+        l.Visible = child.Visible;
     }
 
     private static void Connect(Link l, Node a, Node b, bool sourceSide, float watts, float max, int dir, Color color, bool visible)
@@ -446,7 +504,7 @@ internal sealed class FlowRenderer : IDisposable
     /// <summary>Background, grid, dim wires, node plates and gauge tracks only change on resize or layout change.</summary>
     private void EnsureStaticLayer(ICanvasResourceCreator rc, Nodes nodes, float w, float h)
     {
-        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.R:0.0}";
+        var key = $"{w:0}x{h:0}|{nodes.Battery.Visible}|{nodes.Gpu.Visible}|{nodes.Screen.Visible}|{nodes.Fans.Visible}|{nodes.R:0.0}";
         if (key == _staticKey) return;
         _staticKey = key;
 
@@ -652,7 +710,12 @@ internal sealed class FlowRenderer : IDisposable
     private void DrawValue(CanvasDrawingSession ds, Node n, Color color, bool glowPass)
     {
         string text = FormatW(n.Kind == NodeKind.Battery ? n.Signed : n.Value, n.Kind == NodeKind.Battery);
-        var fmt = n.Kind == NodeKind.Hub ? _hubValueFmt! : _valueFmt!;
+        var fmt = n.Kind switch
+        {
+            NodeKind.Hub => _hubValueFmt!,
+            NodeKind.Screen or NodeKind.Fans => _satValueFmt!,
+            _ => _valueFmt!,
+        };
         var c = glowPass ? color.WithAlpha(n.Dimmed ? 0.2f : 0.75f) : (n.Dimmed ? Palette.Dim : Palette.Text);
         DrawCentered(ds, text, n.Pos + new Vector2(0, -n.R * 0.06f), fmt, c);
     }
@@ -660,7 +723,16 @@ internal sealed class FlowRenderer : IDisposable
     private void DrawLabels(CanvasDrawingSession ds, Node n)
     {
         DrawValue(ds, n, n.Color, glowPass: false);
-        DrawCentered(ds, "W", n.Pos + new Vector2(0, n.R * 0.38f), _unitFmt!, n.Color.WithAlpha(n.Dimmed ? 0.4f : 0.85f));
+        bool satellite = n.Kind is NodeKind.Screen or NodeKind.Fans;
+        DrawCentered(ds, "W", n.Pos + new Vector2(0, n.R * (satellite ? 0.45f : 0.38f)), satellite ? _subFmt! : _unitFmt!,
+            n.Color.WithAlpha(n.Dimmed ? 0.4f : 0.85f));
+
+        if (satellite)
+        {
+            DrawCentered(ds, n.Label, n.Pos + new Vector2(0, -n.R - 22), _satLabelFmt!, n.Dimmed ? Palette.Dim : n.Color);
+            DrawCentered(ds, n.Sub, n.Pos + new Vector2(0, n.R + 13), _subFmt!, Palette.Dim);
+            return;
+        }
 
         if (n.Kind == NodeKind.Hub)
         {
@@ -732,7 +804,10 @@ internal sealed class FlowRenderer : IDisposable
         };
 
         _valueFmt?.Dispose(); _unitFmt?.Dispose(); _labelFmt?.Dispose(); _subFmt?.Dispose(); _hubValueFmt?.Dispose();
+        _satValueFmt?.Dispose(); _satLabelFmt?.Dispose();
         _valueFmt = F(r * 0.46f, Microsoft.UI.Text.FontWeights.SemiBold);
+        _satValueFmt = F(Math.Max(22f, r * 0.62f) * 0.5f, Microsoft.UI.Text.FontWeights.SemiBold);
+        _satLabelFmt = F(Math.Max(10, r * 0.18f), Microsoft.UI.Text.FontWeights.SemiBold);
         _hubValueFmt = F(r * 1.3f * 0.46f, Microsoft.UI.Text.FontWeights.SemiBold);
         _unitFmt = F(Math.Max(10, r * 0.2f), Microsoft.UI.Text.FontWeights.Normal);
         _labelFmt = F(Math.Max(11, r * 0.2f), Microsoft.UI.Text.FontWeights.SemiBold);
@@ -767,6 +842,7 @@ internal sealed class FlowRenderer : IDisposable
         _dash?.Dispose(); _roundCap?.Dispose();
         _halo?.Dispose(); _vignette?.Dispose();
         _valueFmt?.Dispose(); _unitFmt?.Dispose(); _labelFmt?.Dispose(); _subFmt?.Dispose(); _hubValueFmt?.Dispose();
+        _satValueFmt?.Dispose(); _satLabelFmt?.Dispose();
         ClearLayouts();
         ClearGeometryCaches();
         _dot?.Dispose();
@@ -774,7 +850,7 @@ internal sealed class FlowRenderer : IDisposable
 
     // ------------------------------------------------------------------ types
 
-    private enum NodeKind { Hub, Charger, Battery, Cpu, Gpu, Platform }
+    private enum NodeKind { Hub, Charger, Battery, Cpu, Gpu, Platform, Screen, Fans }
 
     private sealed class Node
     {
@@ -791,9 +867,9 @@ internal sealed class FlowRenderer : IDisposable
         public Color Color;
     }
 
-    private sealed record Nodes(Node Hub, Node Charger, Node Battery, Node Cpu, Node Gpu, Node Platform, float R)
+    private sealed record Nodes(Node Hub, Node Charger, Node Battery, Node Cpu, Node Gpu, Node Platform, Node Screen, Node Fans, float R)
     {
-        public Node[] All { get; } = [Charger, Battery, Cpu, Gpu, Platform];
+        public Node[] All { get; } = [Charger, Battery, Cpu, Gpu, Platform, Screen, Fans];
     }
 
     private sealed class Link
