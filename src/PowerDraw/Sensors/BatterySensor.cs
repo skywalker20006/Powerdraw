@@ -49,6 +49,7 @@ internal sealed class BatterySensor
             double? full = report.FullChargeCapacityInMilliwattHours / 1000.0;
             double? design = report.DesignCapacityInMilliwattHours / 1000.0;
             double? rate = report.ChargeRateInMilliwatts / 1000.0 ?? _wmiRateW;
+            if (rate is { } r && Math.Abs(r) > 500) rate = null; // impossible for a laptop battery: a glitch
             double? pct = remaining is not null && full is > 0 ? Math.Clamp(remaining.Value / full.Value * 100, 0, 100) : null;
 
             string status = report.Status switch

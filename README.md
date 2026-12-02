@@ -1,85 +1,156 @@
+<div align="center">
+
 # ⚡ PowerDraw
 
-A live power-flow monitor for Windows laptops. See where every watt goes: from the charger or battery, through the system, to the CPU, GPU and everything else.
+**See exactly where every watt goes.**
 
-![PowerDraw screenshot](docs/screenshot.png)
+A live, animated power-flow monitor for Windows laptops: from the charger or battery, through the system, to the CPU, GPU, screen, fans and USB ports.
 
-## What it shows
+[![Download](https://img.shields.io/badge/download-latest%20release-38E8FF?style=for-the-badge&logo=github&logoColor=white)](../../releases/latest)
 
-| | Source | Measured or estimated |
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0A1220?style=flat-square&logo=windows&logoColor=38E8FF)
+![.NET 10](https://img.shields.io/badge/.NET-10-0A1220?style=flat-square&logo=dotnet&logoColor=9D7BFF)
+![WinUI 3](https://img.shields.io/badge/WinUI%203-Win2D-0A1220?style=flat-square)
+![No admin needed](https://img.shields.io/badge/admin%20rights-not%20needed-0A1220?style=flat-square)
+![License: MIT](https://img.shields.io/badge/license-MIT-0A1220?style=flat-square)
+
+![PowerDraw: plugged in and charging, with power flowing from the charger to the battery, CPU, GPU, screen, fans and a phone](docs/screenshots/hero.png)
+
+</div>
+
+## ✨ Features
+
+- **Live power flow:** the charger and battery feed a central SYSTEM core, which feeds the CPU, GPU, platform and USB ports. Glowing particles show the direction of power, and lightning crackles harder as the watts climb.
+- **CPU power:** package, cores, integrated graphics and uncore, plus load and effective clock speed.
+- **GPU power** (NVIDIA): board power, current and maximum power limits, temperature, load and clocks.
+- **Battery:** charge and discharge watts, charge level, health compared with design capacity, voltage and time left.
+- **Charger output and headroom:** how much of your charger's rating you're actually using, e.g. "131 W of 240 W, 109 W spare".
+- **Power modes:** detects *on battery*, *AC bypass* (battery idle at its charge limit), *AC charging* and *AC + battery assist* (the load is higher than the charger can supply).
+- **Platform breakdown:** separate SCREEN and FANS circles (fan speeds on ASUS laptops), with everything else shown as OTHER.
+- **USB ports:** notices when a phone or other USB device is drawing power from the laptop.
+- **5-minute history chart** for system, charger, CPU, GPU and battery power.
+- **Built-in explanation:** the **?** button shows exactly how every number is measured, and which ones are estimates.
+
+## 📸 Screenshots
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/screenshots/core.png" alt="Charger and battery feeding the SYSTEM core, with a phone on the USB ports"></td>
+    <td width="38%"><img src="docs/screenshots/loads.png" alt="CPU, GPU and platform circles, with screen and fans branching off the platform"></td>
+  </tr>
+  <tr>
+    <td><sub><b>The core.</b> The charger is delivering 131 W: 76 W into the battery and the rest to the system and a phone.</sub></td>
+    <td><sub><b>The loads.</b> CPU, GPU and platform, with the platform split into screen and fans.</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="30%"><img src="docs/screenshots/panels.png" alt="Readout panels for power source, battery, CPU and GPU"></td>
+    <td width="70%">
+      <img src="docs/screenshots/help-sources.png" alt="Help page: where each number comes from, measured or estimated">
+      <br><br>
+      <img src="docs/screenshots/help-totals.png" alt="Help page: how totals are worked out on battery and on AC">
+    </td>
+  </tr>
+  <tr>
+    <td><sub><b>Readouts.</b> Every number, in detail.</sub></td>
+    <td><sub><b>How it measures.</b> The in-app help page shows where each number comes from and how the totals are worked out.</sub></td>
+  </tr>
+</table>
+
+## 🔬 How it measures
+
+Some numbers come straight from the hardware; others have to be worked out. PowerDraw is upfront about which is which, and estimated numbers are marked **est.** in the app.
+
+| | Where it comes from | |
 |---|---|---|
-| **CPU power** (package, cores, integrated graphics) | Windows "Energy Meter" counters (the CPU's own RAPL energy registers) | Measured |
-| **NVIDIA GPU power**, power limits, temperature, load, clocks | NVIDIA's NVML library (comes with the driver) | Measured |
-| **Battery** charge/discharge watts, charge level, health, voltage | Windows battery API + WMI | Measured |
-| **Total system draw on battery** | Battery discharge rate | Measured |
-| **Charger output on AC** | CPU + GPU + platform + battery charging | **Estimated** |
-| **Platform** (screen, SSD, RAM, fans, Wi-Fi, losses) | Learned automatically while on battery | Estimated on AC |
-| **Screen** watts | Brightness + refresh rate are read; watts come from the learned platform model | Estimated |
-| **Fans** watts (ASUS laptops) | Fan RPM is read from the ASUS ACPI interface, read-only; watts come from the model | Estimated |
-| **USB ports** output (phones, drives…) | Connected devices are detected. On battery, watts are how much the drain rose when the device was plugged in; on AC, each device's remembered draw is used | Estimated |
+| **CPU** watts | The CPU's own energy counters (Intel RAPL), via Windows | Measured |
+| **GPU** watts | NVIDIA's driver library (NVML) | Measured |
+| **Battery** watts, health, voltage | Windows battery API | Measured |
+| **Total draw on battery** | The battery's discharge rate | Measured |
+| **Charger output on AC** | CPU + GPU + platform + USB ports + battery charging | Estimated |
+| **Screen, fans, other** | A model learned while on battery, using brightness and fan speed | Estimated |
+| **USB ports** | How much the drain rose when a device was plugged in | Estimated |
 
-Click the **?** button in the app's title bar for a diagram showing exactly where each number comes from and which ones are estimates.
+**Why is the charger an estimate?** Windows has no way to read how many watts the charger is delivering. But on battery, the battery's drain *is* the true total. So PowerDraw learns what everything except the CPU and GPU uses, and adds that back on AC. Run on battery for a few minutes and it calibrates itself to your laptop.
 
-It also recognises the power mode: **on battery**, **AC bypass** (battery idle at its charge limit, charger powering everything), **AC charging**, and **AC + battery assist** (load is higher than the charger can deliver).
+## ⬇️ Download
 
-### Why charger output is an estimate
+1. Download the latest zip from [**Releases**](../../releases/latest): `win-x64` for almost every laptop, or `win-arm64` for Snapdragon/ARM.
+2. Extract it anywhere and run **`PowerDraw.exe`**. There's nothing to install, and no .NET or other runtimes needed.
 
-Windows doesn't report how many watts are coming out of the charger. So when you're on battery, PowerDraw learns how much your "platform" uses (total battery drain minus CPU minus GPU). On AC it adds that back to the live CPU and GPU readings. Run on battery for a few minutes once and the estimate calibrates itself.
+> [!NOTE]
+> PowerDraw isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway**.
 
-The platform model also learns how that power depends on screen brightness and fan speed. That's what the small SCREEN and FANS circles show. They start from typical laptop figures, marked "learning". The model separates them more precisely once it has seen your brightness and fan speeds change while on battery. Calibration pauses after a minute without keyboard or mouse input, because the screen may be dimmed or off.
+**Requirements:** Windows 10 (version 2004) or Windows 11.
 
-## Download
+## 💻 Compatibility
 
-Grab the latest zip from [Releases](../../releases), extract it anywhere, and run `PowerDraw.exe`. Nothing else needs installing.
+PowerDraw shows what your laptop can report, and any circle whose sensor isn't available simply hides itself.
 
-- `win-x64` works on almost all Windows laptops; `win-arm64` is for Snapdragon/ARM devices.
-- Windows 10 (version 2004) or newer.
-- The app isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Click **More info → Run anyway**.
+| Feature | Works on |
+|---|---|
+| CPU power | Most Intel laptops; some AMD laptops |
+| GPU power, limits, temperature | NVIDIA GPUs |
+| Battery, charger estimate, screen, USB ports | Any Windows laptop with a battery |
+| Fan speeds (FANS circle) | ASUS laptops |
 
-## Works best on
+It was developed and tested on an ASUS TUF F15 (Intel Core i7-13620H, RTX 4070 Laptop GPU, 240 W charger).
 
-- **Intel laptops**: full CPU power breakdown. On some AMD laptops Windows doesn't expose the CPU power counters, and the CPU panel says so.
-- **NVIDIA GPUs**: GPU power and limits. Other GPUs aren't read yet, and the GPU panel hides itself.
-- Any laptop with a battery for the battery and estimation features.
+## 🔋 Light on your battery
 
-## Battery-friendly by design
+- **Never wakes a sleeping GPU.** On hybrid-graphics laptops the NVIDIA GPU powers off when idle. PowerDraw checks its power state first, and only reads it while it's already awake.
+- **Low-key animation:** about 20 fps when focused, about 13 fps in the background, and nothing at all when minimized.
+- **No admin rights, no drivers, no internet.** PowerDraw installs nothing, never connects anywhere and collects no telemetry. Its only file is `%LOCALAPPDATA%\PowerDraw\settings.json`.
 
-- **Doesn't wake a sleeping GPU.** On hybrid-graphics laptops the discrete GPU powers off when idle. PowerDraw checks its power state through Plug and Play (which doesn't wake it) before talking to the NVIDIA driver, and backs off when the GPU goes idle so it can sleep again.
-- Redraws at about 20 fps when focused, about 13 fps in the background, and stops drawing when minimized.
-- Needs **no admin rights and no kernel drivers**.
+## 🥚 One more thing
 
-## Privacy
+Have fun hunting for the easter eggs hidden around the app… and there's a secret debug mode too. 😉
 
-PowerDraw makes no network connections and collects no telemetry. Its only file is its own settings, in `%LOCALAPPDATA%\PowerDraw\settings.json`.
+## 🛠️ Building from source
 
-## Building from source
-
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) on Windows.
+Requires Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```powershell
 dotnet build src/PowerDraw/PowerDraw.csproj -c Release
 ```
 
-Self-contained publish (what the release zips contain):
+To produce a self-contained build like the release zips:
 
 ```powershell
 dotnet publish src/PowerDraw/PowerDraw.csproj -c Release -r win-x64 -p:Platform=x64 -o publish/win-x64
 ```
 
-Releases are built by GitHub Actions: push a tag like `v0.1.0` and the zips are attached to a new GitHub Release.
+Releases are built by GitHub Actions: pushing a tag like `v0.1.0` builds the x64 and ARM64 zips and attaches them to a GitHub Release.
 
-### Project layout
+<details>
+<summary>Project layout</summary>
 
 ```
 src/PowerDraw/
-  Sensors/      CPU (PDH counters), NVIDIA (NVML), battery, device power state, polling hub
-  Model/        Snapshot types, platform-power estimator, settings
-  Rendering/    Win2D power-flow diagram and history chart
+  Sensors/      CPU (Windows performance counters), NVIDIA (NVML), battery, screen,
+                ASUS fans, USB devices, GPU power state
+  Model/        Snapshot types, power estimator, learned platform model, USB ports estimator, settings
+  Rendering/    Win2D power-flow diagram, history chart, colour palette
   ViewModels/   Readout panels
+  Views/        "How PowerDraw measures" help page
+  Fun/          …you'll see
 ```
 
 Built with WinUI 3 (Windows App SDK, self-contained) and Win2D.
+</details>
 
-## License
+## 🗺️ Roadmap
 
-[MIT](LICENSE). PowerDraw is not affiliated with ASUS, NVIDIA, Intel or Microsoft.
+- Lower frame rate automatically on battery, to save even more power
+- An installer with automatic updates
+- Code signing, so SmartScreen stops complaining
+- GPU power for AMD and Intel graphics
+- Fan speeds on more laptop brands
+
+## 📄 License
+
+[MIT](LICENSE)
+
+PowerDraw is an independent project and is not affiliated with or endorsed by ASUS, NVIDIA, Intel or Microsoft.

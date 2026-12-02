@@ -80,6 +80,11 @@ internal sealed unsafe class NvidiaGpuSensor : IDisposable
         double? coreMhz = _getClock(_device, 0, &core) == NVML_SUCCESS ? core : null;
         double? memMhz = _getClock(_device, 2, &mem) == NVML_SUCCESS ? mem : null;
 
+        // NVML occasionally returns a nonsense power value (e.g. hundreds of watts on a 140 W laptop GPU),
+        // typically right as the GPU wakes. Drop anything well above the card's own maximum limit.
+        double plausibleMax = (_maxLimitW ?? limitW ?? 250) * 1.25;
+        if (power is > 0 && power > plausibleMax) power = _last?.PowerW;
+
         if (power is null && tempC is null)
         {
             // Device handle went stale (driver reset, GPU hot-unplugged by the firmware...). Re-init next time.

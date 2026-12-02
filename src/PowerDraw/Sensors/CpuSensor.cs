@@ -36,7 +36,8 @@ internal sealed class CpuSensor : IDisposable
     {
         _pdh.Collect();
 
-        static double? Watts(double? mw) => mw is > 0 ? mw / 1000.0 : null;
+        // Discard impossible values (e.g. a glitch when the energy counter wraps): no laptop CPU draws 400 W.
+        static double? Watts(double? mw) => mw is > 0 and < 400_000 ? mw / 1000.0 : null;
 
         double? mhz = null;
         if (_pdh.Get("freq") is { } baseMhz && _pdh.Get("perf") is { } perf)

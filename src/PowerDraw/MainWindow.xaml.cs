@@ -93,9 +93,10 @@ public sealed partial class MainWindow : Window
         Activated += (_, e) =>
         {
             _frameTimer.Interval = e.WindowActivationState == WindowActivationState.Deactivated ? BackgroundFrameInterval : FocusedFrameInterval;
-            // Keep keyboard focus inside the window so typed easter-egg codes are heard.
+            // Keep keyboard focus on the diagram so typed easter-egg codes are heard. (Pointer focus: no focus
+            // rectangle drawn around anything just because the window was activated.)
             if (e.WindowActivationState != WindowActivationState.Deactivated && HelpOverlay.Visibility != Visibility.Visible)
-                FlowCanvas.Focus(FocusState.Programmatic);
+                FlowCanvas.Focus(FocusState.Pointer);
         };
         Closed += OnClosed;
     }
@@ -111,6 +112,10 @@ public sealed partial class MainWindow : Window
         BirthdayText.Visibility = EasterEggs.IsTeslaBirthday(EasterEggs.LocalNow()) ? Visibility.Visible : Visibility.Collapsed;
 
         RootGrid.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(OnAnyKeyDown), handledEventsToo: true);
+
+        // On launch the window activates before the diagram has loaded, so Windows would otherwise give
+        // focus (and a focus rectangle) to the first button. Hand it to the diagram once it exists.
+        FlowCanvas.Loaded += (_, _) => FlowCanvas.Focus(FocusState.Pointer);
 
         // Arrow keys on the diagram are for the Konami code, not for moving keyboard focus around the window.
         FlowCanvas.KeyDown += (_, e) =>
