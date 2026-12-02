@@ -17,6 +17,8 @@ A live power-flow monitor for Windows laptops. See where every watt goes: from t
 | **Screen** watts | Brightness + refresh rate are read; watts come from the learned platform model | Estimated |
 | **Fans** watts (ASUS laptops) | Fan RPM is read from the ASUS ACPI interface, read-only; watts come from the model | Estimated |
 
+Click the **?** button in the app's title bar for a diagram showing exactly where each number comes from and which ones are estimates.
+
 It also recognises the power mode: **on battery**, **AC bypass** (battery idle at its charge limit, charger powering everything), **AC charging**, and **AC + battery assist** (load is higher than the charger can deliver).
 
 ### Why charger output is an estimate

@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     xmlns:vm="using:PowerDraw.ViewModels"
+    xmlns:views="using:PowerDraw.Views"
     Title="PowerDraw">
 
     <Grid x:Name="RootGrid" Background="{StaticResource VoltBgBrush}">
@@ -22,6 +23,7 @@
         <Grid Grid.ColumnSpan="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="146" />
             </Grid.ColumnDefinitions>
@@ -41,8 +43,14 @@
                 </StackPanel>
             </Grid>
 
-            <Button Grid.Column="1" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
-                    ToolTipService.ToolTip="Settings" Padding="10,6">
+            <Button Grid.Column="1" x:Name="HelpButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                    ToolTipService.ToolTip="How PowerDraw measures" AutomationProperties.Name="How PowerDraw measures"
+                    Padding="10,6" Click="HelpButton_Click">
+                <FontIcon Glyph="&#xE9CE;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
+            </Button>
+
+            <Button Grid.Column="2" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                    ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings" Padding="10,6">
                 <FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
                 <Button.Flyout>
                     <Flyout Placement="BottomEdgeAlignedRight">
@@ -121,5 +129,11 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
+
+        <!-- "How it measures" overlay (opened by the ? button) -->
+        <Grid x:Name="HelpOverlay" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed"
+              Background="#F2020409" Tapped="HelpOverlay_Tapped">
+            <views:HelpPanel x:Name="Help" MaxWidth="1000" Margin="32,4,32,24" CloseRequested="Help_CloseRequested" />
+        </Grid>
     </Grid>
 </Window>

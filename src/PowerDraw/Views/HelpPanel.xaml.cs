@@ -1,0 +1,293 @@
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using PowerDraw.Rendering;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace PowerDraw.Views;
+
+/// <summary>
+/// The "How PowerDraw measures" page: two diagrams (where each number comes from, and how the totals are
+/// worked out on battery vs on AC) plus short explanations. Built in code so the boxes and arrows share one style.
+/// </summary>
+public sealed partial class HelpPanel : UserControl
+{
+    private static readonly Color Measured = Palette.Charger;
+    private static readonly Color Estimated = Palette.BatteryDrain;
+    private static readonly FontFamily VoltFont = new("Bahnschrift");
+    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+
+    public event EventHandler? CloseRequested;
+
+    public HelpPanel()
+    {
+        InitializeComponent();
+        BuildLegend();
+        BuildSourcesDiagram();
+        BuildTotalsDiagram();
+    }
+
+    /// <summary>Called each time the page opens: start at the top, with focus on Close so Esc/Enter work.</summary>
+    public void FocusClose()
+    {
+        Scroller.ChangeView(null, 0, null, disableAnimation: true);
+        // Pointer focus moves focus into the page without popping up the button's tooltip.
+        CloseButton.Focus(FocusState.Pointer);
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+
+    // ------------------------------------------------------------------ legend
+
+    private void BuildLegend()
+    {
+        Legend.Children.Add(LegendItem(Measured, dashed: false, "MEASURED", "read directly from hardware"));
+        Legend.Children.Add(LegendItem(Estimated, dashed: true, "ESTIMATED", "calculated or learned"));
+    }
+
+    private static StackPanel LegendItem(Color color, bool dashed, string label, string detail)
+    {
+        var swatch = new Rectangle
+        {
+            Width = 26, Height = 14, RadiusX = 3, RadiusY = 3,
+            Stroke = new SolidColorBrush(color), StrokeThickness = 1.4,
+            Fill = new SolidColorBrush(color.WithAlpha(0.12f)),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (dashed) swatch.StrokeDashArray = [3, 2];
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        panel.Children.Add(swatch);
+        panel.Children.Add(new TextBlock
+        {
+            Text = label, FontFamily = VoltFont, FontSize = 12, FontWeight = FontWeights.SemiBold, CharacterSpacing = 160,
+            Foreground = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = detail, FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim), VerticalAlignment = VerticalAlignment.Center,
+        });
+        return panel;
+    }
+
+    // ------------------------------------------------------------------ diagram 1: sources
+
+    private void BuildSourcesDiagram()
+    {
+        var c = SourcesCanvas;
+        const double width = 920, rowH = 58, gap = 14, top = 26;
+
+        (string Source, string How, string Shown, string ShownDetail, Color Color, bool IsMeasured, string Note)[] rows =
+        [
+            ("CPU energy counters (Intel RAPL)", "Windows Energy Meter counters", "CPU", "package · cores · iGPU", Palette.Cpu, true, "Reported by the CPU itself"),
+            ("NVIDIA driver (NVML)", "Only polled while the GPU is awake", "GPU", "board power · limits · temp", Palette.Gpu, true, "Reported by the GPU itself"),
+            ("Battery fuel gauge", "Windows battery API + WMI", "BATTERY", "charge / discharge W · health", Palette.BatteryCharge, true, "Smoothed by the battery firmware"),
+            ("Brightness + refresh rate", "Windows display settings", "SCREEN", "watts from the learned model", Palette.Screen, false, "Brightness read, watts learned"),
+            ("ASUS fan controller (ACPI)", "Fan RPM, read-only", "FANS", "watts from the learned model", Palette.Fans, false, "Speed read, watts learned"),
+        ];
+
+        AddHeader(c, "SOURCE", 0, 0);
+        AddHeader(c, "SHOWN IN THE APP", 400, 0);
+        AddHeader(c, "TYPE", 660, 0);
+
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var r = rows[i];
+            double y = top + i * (rowH + gap);
+            Place(c, Box(r.Source, r.How, Palette.Dim, Palette.Text, dashed: false, 330, rowH), 0, y);
+            Arrow(c, new Point(334, y + rowH / 2), new Point(394, y + rowH / 2), r.IsMeasured ? Measured : Estimated, dashed: !r.IsMeasured);
+            Place(c, Box(r.Shown, r.ShownDetail, r.Color, r.Color, dashed: !r.IsMeasured, 230, rowH), 400, y);
+            Place(c, TypeChip(r.IsMeasured ? "MEASURED" : "ESTIMATED", r.Note, r.IsMeasured ? Measured : Estimated), 660, y + 8);
+        }
+
+        c.Width = width;
+        c.Height = top + rows.Length * (rowH + gap);
+    }
+
+    // ------------------------------------------------------------------ diagram 2: totals
+
+    private void BuildTotalsDiagram()
+    {
+        var c = TotalsCanvas;
+        const double laneW = 400, boxH = 62, step = 92, top = 34, rightX = 520;
+
+        AddLaneTitle(c, "ON BATTERY", "true total known · learning", Palette.BatteryDrain, 0);
+        AddLaneTitle(c, "ON AC", "battery idle or charging · estimating", Palette.Charger, rightX);
+
+        (string Title, string Formula, bool IsMeasured)[] battery =
+        [
+            ("SYSTEM total", "= battery discharge rate", true),
+            ("PLATFORM", "= SYSTEM − CPU − GPU", true),
+            ("Learn the platform model", "≈ base + a·brightness + b·fan speed³", false),
+        ];
+        (string Title, string Formula, bool IsMeasured)[] ac =
+        [
+            ("PLATFORM", "≈ model(brightness, fan speed)", false),
+            ("SYSTEM total", "= CPU + GPU + PLATFORM", false),
+            ("CHARGER output", "= SYSTEM + battery charging", false),
+            ("HEADROOM", "= charger rating − CHARGER", false),
+        ];
+
+        for (int i = 0; i < battery.Length; i++)
+        {
+            var b = battery[i];
+            var color = b.IsMeasured ? Measured : Estimated;
+            Place(c, Box(b.Title, b.Formula, color, color, dashed: !b.IsMeasured, laneW, boxH, mono: true), 0, top + i * step);
+            if (i > 0) Arrow(c, new Point(laneW / 2, top + (i - 1) * step + boxH + 2), new Point(laneW / 2, top + i * step - 2), color, dashed: !b.IsMeasured);
+        }
+
+        for (int i = 0; i < ac.Length; i++)
+        {
+            var a = ac[i];
+            Place(c, Box(a.Title, a.Formula, Estimated, Estimated, dashed: true, laneW, boxH, mono: true), rightX, top + i * step);
+            if (i > 0) Arrow(c, new Point(rightX + laneW / 2, top + (i - 1) * step + boxH + 2), new Point(rightX + laneW / 2, top + i * step - 2), Estimated, dashed: true);
+        }
+
+        // The learned model (bottom of the battery lane) feeds the first AC box.
+        var from = new Point(laneW + 4, top + 2 * step + boxH / 2);
+        var to = new Point(rightX - 4, top + boxH / 2);
+        Curve(c, from, new Point(from.X + 70, from.Y), new Point(to.X - 70, to.Y), to, Estimated);
+        var note = new TextBlock
+        {
+            Text = "saved, then\nreused on AC", FontSize = 11,
+            Foreground = new SolidColorBrush(Estimated), Width = 100,
+        };
+        // Just below where the curve leaves the battery lane, clear of the line itself.
+        Place(c, note, laneW + 10, top + 2 * step + boxH / 2 + 8);
+
+        // Live CPU/GPU feed both lanes.
+        var live = new TextBlock
+        {
+            Text = "CPU and GPU watts are always measured live, in both modes.",
+            FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim),
+        };
+        Place(c, live, rightX, top + 4 * step - 18);
+
+        c.Width = rightX + laneW;
+        c.Height = top + 4 * step;
+    }
+
+    private static void AddLaneTitle(Canvas c, string title, string detail, Color color, double x)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = title, FontFamily = VoltFont, FontSize = 13, FontWeight = FontWeights.SemiBold, CharacterSpacing = 180,
+            Foreground = new SolidColorBrush(color),
+        });
+        panel.Children.Add(new TextBlock { Text = detail, FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim) });
+        Place(c, panel, x, 0);
+    }
+
+    // ------------------------------------------------------------------ building blocks
+
+    private static void AddHeader(Canvas c, string text, double x, double y) =>
+        Place(c, new TextBlock
+        {
+            Text = text, FontFamily = VoltFont, FontSize = 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = 200,
+            Foreground = new SolidColorBrush(Palette.Dim),
+        }, x, y);
+
+    private static Grid Box(string title, string detail, Color accent, Color titleColor, bool dashed, double w, double h, bool mono = false)
+    {
+        var g = new Grid { Width = w, Height = h };
+
+        var frame = new Rectangle
+        {
+            RadiusX = 6, RadiusY = 6, StrokeThickness = 1.2,
+            Stroke = new SolidColorBrush(accent.WithAlpha(0.75f)),
+            Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x08, 0x10, 0x1E)),
+        };
+        if (dashed) frame.StrokeDashArray = [4, 3];
+        g.Children.Add(frame);
+
+        g.Children.Add(new Rectangle
+        {
+            Width = 3, RadiusX = 1.5, RadiusY = 1.5, Margin = new Thickness(0, 12, 0, 12),
+            HorizontalAlignment = HorizontalAlignment.Left, Fill = new SolidColorBrush(accent),
+        });
+
+        var text = new StackPanel { Margin = new Thickness(16, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Spacing = 3 };
+        text.Children.Add(new TextBlock
+        {
+            Text = title, FontFamily = VoltFont, FontSize = 14.5, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(titleColor), TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = detail, FontSize = mono ? 12.5 : 12, FontFamily = mono ? MonoFont : new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            Foreground = new SolidColorBrush(mono ? Palette.Text : Palette.Dim), TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        g.Children.Add(text);
+        return g;
+    }
+
+    private static StackPanel TypeChip(string label, string note, Color color)
+    {
+        var chip = new Border
+        {
+            CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 2, 10, 3),
+            BorderBrush = new SolidColorBrush(color), Background = new SolidColorBrush(color.WithAlpha(0.12f)),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new TextBlock
+            {
+                Text = label, FontFamily = VoltFont, FontSize = 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = 160,
+                Foreground = new SolidColorBrush(color),
+            },
+        };
+        var panel = new StackPanel { Spacing = 4, Width = 260 };
+        panel.Children.Add(chip);
+        panel.Children.Add(new TextBlock { Text = note, FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim) });
+        return panel;
+    }
+
+    private static void Arrow(Canvas c, Point a, Point b, Color color, bool dashed)
+    {
+        var line = new Line
+        {
+            X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, StrokeThickness = 1.6,
+            Stroke = new SolidColorBrush(color.WithAlpha(0.9f)),
+        };
+        if (dashed) line.StrokeDashArray = [3, 2];
+        c.Children.Add(line);
+        ArrowHead(c, a, b, color);
+    }
+
+    private static void Curve(Canvas c, Point a, Point c1, Point c2, Point b, Color color)
+    {
+        var figure = new PathFigure { StartPoint = a };
+        figure.Segments.Add(new BezierSegment { Point1 = c1, Point2 = c2, Point3 = b });
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        c.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = geometry, StrokeThickness = 1.6, StrokeDashArray = [3, 2],
+            Stroke = new SolidColorBrush(color.WithAlpha(0.9f)),
+        });
+        ArrowHead(c, c2, b, color);
+    }
+
+    private static void ArrowHead(Canvas c, Point from, Point tip, Color color)
+    {
+        double dx = tip.X - from.X, dy = tip.Y - from.Y;
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1e-3) return;
+        dx /= len; dy /= len;
+        const double size = 8, half = 4.5;
+        var head = new Polygon { Fill = new SolidColorBrush(color) };
+        head.Points.Add(tip);
+        head.Points.Add(new Point(tip.X - dx * size - dy * half, tip.Y - dy * size + dx * half));
+        head.Points.Add(new Point(tip.X - dx * size + dy * half, tip.Y - dy * size - dx * half));
+        c.Children.Add(head);
+    }
+
+    private static void Place(Canvas c, UIElement e, double x, double y)
+    {
+        Canvas.SetLeft(e, x);
+        Canvas.SetTop(e, y);
+        c.Children.Add(e);
+    }
+}

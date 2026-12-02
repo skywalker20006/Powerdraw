@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
 
         VisibilityChanged += (_, e) =>
         {
-            if (e.Visible) _frameTimer.Start();
+            if (e.Visible && HelpOverlay.Visibility != Visibility.Visible) _frameTimer.Start();
             else _frameTimer.Stop();
         };
         Activated += (_, e) => _frameTimer.Interval = TimeSpan.FromSeconds(
@@ -151,6 +151,29 @@ public sealed partial class MainWindow : Window
     }
 
     private void ResetCalibration_Click(object sender, RoutedEventArgs e) => _hub.ResetCalibration();
+
+    private void HelpButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = HelpOverlay.Visibility != Visibility.Visible;
+        HelpOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        // The diagram behind is hidden anyway; stop animating it while the help is open.
+        if (show) _frameTimer.Stop(); else _frameTimer.Start();
+        if (show) Help.FocusClose();
+    }
+
+    private void Help_CloseRequested(object? sender, EventArgs e) => CloseHelp();
+
+    private void HelpOverlay_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+    {
+        // Only a click on the dimmed backdrop closes it, not clicks inside the panel.
+        if (ReferenceEquals(e.OriginalSource, HelpOverlay)) CloseHelp();
+    }
+
+    private void CloseHelp()
+    {
+        HelpOverlay.Visibility = Visibility.Collapsed;
+        _frameTimer.Start();
+    }
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
