@@ -10,6 +10,15 @@ public sealed class AppSettings
     /// <summary>Don't query the NVIDIA GPU while Windows has it powered down (avoids waking it and wasting battery).</summary>
     public bool DontWakeGpu { get; set; } = true;
 
+    /// <summary>Show the SCREEN circle in the diagram (display only: the reading still counts towards the totals).</summary>
+    public bool ShowScreen { get; set; } = true;
+
+    /// <summary>Show the FANS circle in the diagram (display only).</summary>
+    public bool ShowFans { get; set; } = true;
+
+    /// <summary>Show the USB PORTS circle, whose watts are an estimate (display only).</summary>
+    public bool ShowUsbPorts { get; set; } = true;
+
     /// <summary>Learned watts used by everything except the CPU and discrete GPU.</summary>
     public double PlatformW { get; set; } = 14;
 

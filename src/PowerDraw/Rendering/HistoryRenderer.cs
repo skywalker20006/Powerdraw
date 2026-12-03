@@ -10,7 +10,7 @@ using Windows.UI;
 
 namespace PowerDraw.Rendering;
 
-/// <summary>Rolling 5-minute chart of system, charger, CPU, GPU and battery power. Redrawn once per sample.</summary>
+/// <summary>Rolling 5-minute chart of system, charger, CPU, GPU and battery power. One sample a second; redrawn once per sample.</summary>
 internal sealed class HistoryRenderer : IDisposable
 {
     private const int Capacity = 300;
@@ -27,7 +27,7 @@ internal sealed class HistoryRenderer : IDisposable
 
     private readonly Queue<PowerSnapshot> _samples = new();
     private GaussianBlurEffect? _blur;
-    private CanvasTextFormat? _axisFmt, _legendFmt;
+    private CanvasTextFormat? _axisFmt, _legendFmt, _timeFmt;
 
     /// <summary>Hidden "matrix" theme.</summary>
     public bool Green { get; set; }
@@ -45,12 +45,13 @@ internal sealed class HistoryRenderer : IDisposable
         _blur ??= new GaussianBlurEffect { BlurAmount = 5f, BorderMode = EffectBorderMode.Soft };
         _axisFmt ??= new CanvasTextFormat { FontFamily = "Bahnschrift", FontSize = 11, HorizontalAlignment = CanvasHorizontalAlignment.Right, VerticalAlignment = CanvasVerticalAlignment.Center };
         _legendFmt ??= new CanvasTextFormat { FontFamily = "Bahnschrift", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+        _timeFmt ??= new CanvasTextFormat { FontFamily = "Bahnschrift", FontSize = 11 };
 
         float w = (float)size.Width, h = (float)size.Height;
         ds.Clear(Color.FromArgb(0, 0, 0, 0));
         if (w < 80 || h < 60) return;
 
-        const float left = 44, right = 12, top = 30, bottom = 14;
+        const float left = 50, right = 12, top = 30, bottom = 26;
         float pw = w - left - right, ph = h - top - bottom;
 
         var samples = _samples.ToArray();
@@ -75,7 +76,20 @@ internal sealed class HistoryRenderer : IDisposable
         {
             float y = Y(v);
             ds.DrawLine(left, y, w - right, y, Tint(Math.Abs(v) < 1e-6 ? Palette.Dim.WithAlpha(0.5f) : Palette.Grid), 1);
-            ds.DrawText((Math.Abs(v) < 1e-6 ? 0 : v).ToString("0", Inv), new Rect(0, y - 8, left - 8, 16), Palette.Dim, _axisFmt);
+            ds.DrawText((Math.Abs(v) < 1e-6 ? 0 : v).ToString("0", Inv) + " W", new Rect(0, y - 8, left - 8, 16), Palette.Dim, _axisFmt);
+        }
+
+        // Time axis: one sample a second, so the chart spans the last five minutes, with "now" at the right edge.
+        for (int m = 0; m <= Capacity / 60; m++)
+        {
+            float x = left + pw * (1 - m * 60f / (Capacity - 1f));
+            x = Math.Max(x, left);
+            if (m > 0) ds.DrawLine(x, top, x, h - bottom, Tint(Palette.Grid), 1);
+            string label = m == 0 ? "now" : $"{m} min ago";
+            using var layout = new CanvasTextLayout(rc, label, _timeFmt, 200, 20);
+            float tw = (float)layout.LayoutBounds.Width;
+            float tx = Math.Clamp(x - tw / 2, left, w - right - tw);
+            ds.DrawTextLayout(layout, tx, h - bottom + 6, Palette.Dim);
         }
 
         // Charger limit, when the chart scale gets near it.
@@ -92,10 +106,17 @@ internal sealed class HistoryRenderer : IDisposable
         foreach (var (name, color, get) in _series)
         {
             ds.FillCircle(lx + 4, 12, 3.5f, Tint(color));
-            string label = latest is null ? name : $"{name} {get(latest).ToString("0.0", Inv)}";
+            string label = latest is null ? name : $"{name} {get(latest).ToString("0.0", Inv)} W";
             using var layout = new CanvasTextLayout(rc, label, _legendFmt, 300, 20);
             ds.DrawTextLayout(layout, lx + 12, 4, Palette.Text.WithAlpha(0.85f));
             lx += 12 + (float)layout.LayoutBounds.Width + 18;
+        }
+
+        // What the chart shows, at the top right.
+        using (var caption = new CanvasTextLayout(rc, "WATTS · LAST 5 MINUTES", _timeFmt, 300, 20))
+        {
+            float cw = (float)caption.LayoutBounds.Width;
+            if (w - right - cw > lx) ds.DrawTextLayout(caption, w - right - cw, 4, Palette.Dim);
         }
 
         if (samples.Length < 2) return;
@@ -134,5 +155,6 @@ internal sealed class HistoryRenderer : IDisposable
         _blur?.Dispose();
         _axisFmt?.Dispose();
         _legendFmt?.Dispose();
+        _timeFmt?.Dispose();
     }
 }

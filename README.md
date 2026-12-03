@@ -29,6 +29,7 @@ A live, animated power-flow monitor for Windows laptops: from the charger or bat
 - **Platform breakdown:** separate SCREEN and FANS circles (fan speeds on ASUS laptops), with everything else shown as OTHER.
 - **USB ports:** notices when a phone or other USB device is drawing power from the laptop.
 - **5-minute history chart** for system, charger, CPU, GPU and battery power.
+- **Session recording:** press ⏺ in the title bar, go and play a game, then press it again for a full **session report**: energy used, average and peak draw, power over time, where the energy went, time on battery vs charger, CPU/GPU load, clocks and temperatures, plus a few fun facts. It keeps recording in the background or minimized. Every recording is also saved as a CSV (one row a second, like HWiNFO's logging), and the report can be saved as an image to share. Past recordings are listed in Settings.
 - **Built-in explanation:** the **?** button shows exactly how every number is measured, and which ones are estimates.
 
 ## 📸 Screenshots
@@ -96,13 +97,37 @@ PowerDraw shows what your laptop can report, and any circle whose sensor isn't a
 | Battery, charger estimate, screen, USB ports | Any Windows laptop with a battery |
 | Fan speeds (FANS circle) | ASUS laptops |
 
-It was developed and tested on an ASUS TUF F15 (Intel Core i7-13620H, RTX 4070 Laptop GPU, 240 W charger).
+Don't want a circle? The SCREEN, FANS and USB PORTS circles can each be hidden in **Settings → Show in diagram**. Their watts still count towards the totals.
+
+## 🧪 Tested on / Known limitations
+
+**Tested on:** so far, only one laptop:
+
+| Laptop | CPU | GPU | Charger | Windows |
+|---|---|---|---|---|
+| ASUS TUF F15 | Intel Core i7-13620H | NVIDIA RTX 4070 Laptop GPU | 240 W | Windows 11 |
+
+Everything else in the Compatibility table is what *should* work based on the Windows APIs used, not what has been tried. If you run it on another laptop, I'd love to hear how it went, good or bad.
+
+**Known limitations:**
+
+- **The charger reading on AC is an estimate.** Windows can't read charger watts, so PowerDraw adds up the parts and a platform figure it learns on battery. Until it has run on battery for a few minutes, that figure is a generic guess.
+- **The charger rating isn't detected.** It defaults to 240 W; set your own in Settings so the "spare" figure is right.
+- **USB ports watts are a rough estimate.** They come from how much the battery drain rose when a device was plugged in, so they're only really measured on battery. Charge-only gadgets such as power banks don't identify themselves to Windows and aren't shown at all.
+- **Screen and fan watts are estimates** from a model learned on battery, based on brightness and fan speed. The screen is the built-in panel only; external monitors aren't counted.
+- **GPU power is NVIDIA only.** AMD and Intel graphics show no GPU circle.
+- **CPU power depends on the Windows energy counters,** which most Intel laptops have but many AMD laptops don't. Without them, the CPU circle has no watts.
+- **Fan speeds are ASUS only.**
+- **Not code-signed,** so SmartScreen warns on first run.
+- **English only.**
+
+If PowerDraw crashes, it saves a short report to `%LOCALAPPDATA%\PowerDraw\crash-<date>.txt` and tells you where it is. Please send that file along with any bug report. It contains the error, the app and Windows versions, and your laptop model and CPU, nothing personal.
 
 ## 🔋 Light on your battery
 
 - **Never wakes a sleeping GPU.** On hybrid-graphics laptops the NVIDIA GPU powers off when idle. PowerDraw checks its power state first, and only reads it while it's already awake.
 - **Low-key animation:** about 20 fps when focused, about 13 fps in the background, and nothing at all when minimized.
-- **No admin rights, no drivers, no internet.** PowerDraw installs nothing, never connects anywhere and collects no telemetry. Its only file is `%LOCALAPPDATA%\PowerDraw\settings.json`.
+- **No admin rights, no drivers, no internet.** PowerDraw installs nothing, never connects anywhere and collects no telemetry. Everything it saves stays in `%LOCALAPPDATA%\PowerDraw`: `settings.json`, your recordings (in `Recordings`), and a crash report if it ever crashes.
 
 ## 🥚 One more thing
 
@@ -131,10 +156,11 @@ Releases are built by GitHub Actions: pushing a tag like `v0.1.0` builds the x64
 src/PowerDraw/
   Sensors/      CPU (Windows performance counters), NVIDIA (NVML), battery, screen,
                 ASUS fans, USB devices, GPU power state
-  Model/        Snapshot types, power estimator, learned platform model, USB ports estimator, settings
+  Model/        Snapshot types, power estimator, learned platform model, USB ports estimator, settings,
+                session recorder (CSV) and session statistics
   Rendering/    Win2D power-flow diagram, history chart, colour palette
   ViewModels/   Readout panels
-  Views/        "How PowerDraw measures" help page
+  Views/        "How PowerDraw measures" help page, session report
   Fun/          …you'll see
 ```
 

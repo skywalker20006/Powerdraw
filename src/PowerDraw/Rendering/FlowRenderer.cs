@@ -75,6 +75,11 @@ internal sealed class FlowRenderer : IDisposable
 
     public void SetSnapshot(PowerSnapshot snapshot) => Volatile.Write(ref _snapshot, snapshot);
 
+    // Circles the user can hide in settings. Hiding only affects drawing; the readings still count towards the totals.
+    public bool ShowScreen { get; set; } = true;
+    public bool ShowFans { get; set; } = true;
+    public bool ShowPorts { get; set; } = true;
+
     public void CreateResources(ICanvasResourceCreator rc)
     {
         // Also called after a lost graphics device: everything tied to the old device must go.
@@ -537,9 +542,11 @@ internal sealed class FlowRenderer : IDisposable
             Color = batteryColor,
         };
 
-        bool hasScreen = s?.Screen is not null;
-        bool hasFans = s?.Fans is not null;
+        bool hasScreen = ShowScreen && s?.Screen is not null;
+        bool hasFans = ShowFans && s?.Fans is not null;
         bool satellites = hasScreen || hasFans;
+        // OTHER is the platform minus the circles drawn beside it, so a hidden circle's watts fold back into it.
+        double otherW = s is null ? 0 : s.OtherW + (hasScreen ? 0 : s.Screen?.Watts ?? 0) + (hasFans ? 0 : s.Fans?.Watts ?? 0);
 
         float loadX = satellites ? w * 0.74f : w * 0.82f;
         var cpu = new Node
@@ -566,7 +573,7 @@ internal sealed class FlowRenderer : IDisposable
             Kind = NodeKind.Platform, Pos = new(loadX, hasGpu ? (satellites ? h * 0.80f : h * 0.83f) : h * 0.72f), R = r, Visible = true,
             Label = "PLATFORM", Value = _platform.Value, Fraction = _platform.Value / 40f,
             Sub = s is null ? "" : satellites
-                ? $"OTHER {s.OtherW.ToString("0.0", Inv)} W" + (s.SystemMeasured ? "" : " · EST")
+                ? $"OTHER {otherW.ToString("0.0", Inv)} W" + (s.SystemMeasured ? "" : " · EST")
                 : s.SystemMeasured ? "SCREEN · SSD · FANS" : "SCREEN · SSD · EST",
             Color = Palette.Platform,
         };
@@ -600,7 +607,7 @@ internal sealed class FlowRenderer : IDisposable
         var ps = s?.Ports;
         var ports = new Node
         {
-            Kind = NodeKind.Ports, Pos = new(hub.Pos.X, h * 0.88f), R = satR, Visible = ps is not null,
+            Kind = NodeKind.Ports, Pos = new(hub.Pos.X, h * 0.88f), R = satR, Visible = ShowPorts && ps is not null,
             Label = "USB PORTS", Value = _portsW.Value, Fraction = _portsW.Value / 15f,
             Sub = ps is null ? "" : (ps.Devices.Count == 1 ? Shorten(ps.Devices[0], 22) : $"{ps.Devices.Count} DEVICES").ToUpperInvariant()
                 + (ps.Source == PortsSource.MeasuredOnBattery ? "" : " · EST"),

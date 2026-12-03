@@ -49,9 +49,10 @@ internal sealed class SensorHub : IDisposable
                     Latest = snap;
                     SnapshotReady?.Invoke(snap);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // A single bad sample must never kill the loop.
+                    // A single bad sample must never kill the loop; just note the first one for the error report.
+                    CrashLog.Note(ex, "Reading sensors");
                 }
             }
             while (await timer.WaitForNextTickAsync(_cts.Token).ConfigureAwait(false));

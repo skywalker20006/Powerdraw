@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
     private readonly EasterEggs _eggs = new();
     private readonly FlowRenderer _flow;
     private readonly HistoryRenderer _history = new();
+    private readonly Recorder _recorder = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _frameTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _toastTimer;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
@@ -52,6 +53,10 @@ public sealed partial class MainWindow : Window
         _loadingSettings = true;
         ChargerRatingBox.Value = _settings.ChargerRatingW;
         DontWakeGpuToggle.IsOn = _settings.DontWakeGpu;
+        ShowScreenBox.IsChecked = _settings.ShowScreen;
+        ShowFansBox.IsChecked = _settings.ShowFans;
+        ShowUsbPortsBox.IsChecked = _settings.ShowUsbPorts;
+        ApplyCircleVisibility();
         _loadingSettings = false;
 
         // The diagram is redrawn by a plain timer rather than a game loop: the process only wakes when it
@@ -61,13 +66,13 @@ public sealed partial class MainWindow : Window
         // and stopped when minimized.
         _frameTimer = DispatcherQueue.CreateTimer();
         _frameTimer.Interval = FocusedFrameInterval;
-        _frameTimer.Tick += (_, _) => FlowCanvas.Invalidate();
+        _frameTimer.Tick += (_, _) => CrashLog.Guard(FlowCanvas.Invalidate, "Frame timer");
         _frameTimer.Start();
 
         _toastTimer = DispatcherQueue.CreateTimer();
         _toastTimer.Interval = TimeSpan.FromSeconds(4.5);
         _toastTimer.IsRepeating = false;
-        _toastTimer.Tick += (_, _) =>
+        _toastTimer.Tick += (_, _) => CrashLog.Guard(() =>
         {
             // Show the next queued message, or fade out.
             if (_toastQueue.Count > 0)
@@ -79,7 +84,7 @@ public sealed partial class MainWindow : Window
             {
                 ToastHost.Opacity = 0;
             }
-        };
+        }, "Toast timer");
 
         _hub = new SensorHub(_settings);
         _hub.SnapshotReady += OnSnapshot;
@@ -87,7 +92,7 @@ public sealed partial class MainWindow : Window
 
         VisibilityChanged += (_, e) =>
         {
-            if (e.Visible && HelpOverlay.Visibility != Visibility.Visible) _frameTimer.Start();
+            if (e.Visible && !OverlayOpen) _frameTimer.Start();
             else _frameTimer.Stop();
         };
         Activated += (_, e) =>
@@ -95,7 +100,7 @@ public sealed partial class MainWindow : Window
             _frameTimer.Interval = e.WindowActivationState == WindowActivationState.Deactivated ? BackgroundFrameInterval : FocusedFrameInterval;
             // Keep keyboard focus on the diagram so typed easter-egg codes are heard. (Pointer focus: no focus
             // rectangle drawn around anything just because the window was activated.)
-            if (e.WindowActivationState != WindowActivationState.Deactivated && HelpOverlay.Visibility != Visibility.Visible)
+            if (e.WindowActivationState != WindowActivationState.Deactivated && !OverlayOpen)
                 FlowCanvas.Focus(FocusState.Pointer);
         };
         Closed += OnClosed;
@@ -238,7 +243,7 @@ public sealed partial class MainWindow : Window
     private void OnSnapshot(PowerSnapshot s)
     {
         _flow.SetSnapshot(s);
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueue(() => CrashLog.Guard(() =>
         {
             _latest = s;
             ViewModel.Update(s);
@@ -248,7 +253,13 @@ public sealed partial class MainWindow : Window
             _eggs.OnSnapshot(s);
             BirthdayText.Visibility = EasterEggs.IsTeslaBirthday(EasterEggs.LocalNow()) ? Visibility.Visible : Visibility.Collapsed;
             if (_eggs.DebugHud) UpdateDebugHud();
-        });
+            if (_recorder.IsRecording)
+            {
+                // Recording carries on while the window is in the background or minimized (e.g. while gaming).
+                if (!_recorder.Add(s)) StopRecording();
+                else UpdateRecordButton();
+            }
+        }, "Updating the readouts"));
     }
 
     private void UpdateModePill(PowerSnapshot s)
@@ -280,7 +291,7 @@ public sealed partial class MainWindow : Window
     private void FlowCanvas_CreateResources(CanvasControl sender, CanvasCreateResourcesEventArgs args)
         => _flow.CreateResources(sender);
 
-    private void FlowCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
+    private void FlowCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args) => CrashLog.Guard(() =>
     {
         var now = _clock.Elapsed;
         float dt = (float)(now - _lastFrame).TotalSeconds;
@@ -288,10 +299,10 @@ public sealed partial class MainWindow : Window
         _flow.Draw(args.DrawingSession, sender, sender.Size, dt);
         _frames++;
         _drawMs += (_clock.Elapsed - now).TotalMilliseconds;
-    }
+    }, "Drawing the power-flow diagram");
 
     private void ChartCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
-        => _history.Draw(args.DrawingSession, sender, sender.Size);
+        => CrashLog.Guard(() => _history.Draw(args.DrawingSession, sender, sender.Size), "Drawing the history chart");
 
     private void ChargerRatingBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
@@ -306,6 +317,61 @@ public sealed partial class MainWindow : Window
         _settings.DontWakeGpu = DontWakeGpuToggle.IsOn;
         _settings.Save();
     }
+
+    private void ShowCircle_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ShowScreen = ShowScreenBox.IsChecked == true;
+        _settings.ShowFans = ShowFansBox.IsChecked == true;
+        _settings.ShowUsbPorts = ShowUsbPortsBox.IsChecked == true;
+        _settings.Save();
+        ApplyCircleVisibility();
+    }
+
+    private void ApplyCircleVisibility()
+    {
+        _flow.ShowScreen = _settings.ShowScreen;
+        _flow.ShowFans = _settings.ShowFans;
+        _flow.ShowPorts = _settings.ShowUsbPorts;
+    }
+
+    // ------------------------------------------------------------------ crash reports (settings)
+
+    private void SettingsFlyout_Opening(object? sender, object e)
+    {
+        FillRecordingsList();
+
+        var reports = CrashLog.ListReports();
+        int crashes = reports.Count(CrashLog.IsCrash), errors = reports.Count - crashes;
+        string found = (crashes, errors) switch
+        {
+            (0, 0) => "",
+            (_, 0) => $"{Plural(crashes, "crash")} saved.",
+            (0, _) => $"No crashes, but PowerDraw recovered from {Plural(errors, "error")}.",
+            _ => $"{Plural(crashes, "crash")} saved, and PowerDraw recovered from {Plural(errors, "error")}.",
+        };
+        CrashReportsText.Text = reports.Count == 0
+            ? "No crashes so far. If PowerDraw ever crashes, a short report is saved so you can send it to the developer."
+            : found + " Click one to read it, or open the folder to send it to the developer.";
+
+        CrashReportsList.Children.Clear();
+        foreach (var report in reports.Take(5))
+        {
+            string kind = CrashLog.IsCrash(report) ? "Crash" : "Error (kept running)";
+            var link = new HyperlinkButton
+            {
+                Content = $"{kind} · {report.LastWriteTime:d MMM yyyy, HH:mm}",
+                Padding = new Thickness(0, 2, 0, 2),
+                FontSize = 12,
+            };
+            ToolTipService.SetToolTip(link, report.FullName);
+            link.Click += (_, _) => CrashLog.Open(report);
+            CrashReportsList.Children.Add(link);
+        }
+    }
+
+    private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}{(word.EndsWith('h') ? "es" : "s")}";
+
+    private void OpenCrashFolder_Click(object sender, RoutedEventArgs e) => CrashLog.OpenFolder();
 
     private void ResetCalibration_Click(object sender, RoutedEventArgs e)
     {
@@ -333,12 +399,113 @@ public sealed partial class MainWindow : Window
     private void CloseHelp()
     {
         HelpOverlay.Visibility = Visibility.Collapsed;
-        _frameTimer.Start();
+        if (!OverlayOpen) _frameTimer.Start();
+    }
+
+    private bool OverlayOpen => HelpOverlay.Visibility == Visibility.Visible || ReportOverlay.Visibility == Visibility.Visible;
+
+    // ------------------------------------------------------------------ recording a session
+
+    private void RecordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recorder.IsRecording)
+        {
+            StopRecording();
+            return;
+        }
+        _recorder.Start();
+        UpdateRecordButton();
+        ShowToast("● Recording. Go and play; click the button again to see your report.");
+    }
+
+    private void StopRecording()
+    {
+        var session = _recorder.Stop();
+        UpdateRecordButton();
+        ShowReport(session);
+    }
+
+    private void UpdateRecordButton()
+    {
+        bool rec = _recorder.IsRecording;
+        RecordIcon.Glyph = rec ? ((char)0xE71A).ToString() : ((char)0xE7C8).ToString(); // stop : record
+        RecordIcon.Foreground = rec ? new SolidColorBrush(Palette.Hot) : (Brush)Application.Current.Resources["VoltDimBrush"];
+        RecordText.Visibility = rec ? Visibility.Visible : Visibility.Collapsed;
+        if (rec)
+        {
+            var t = _recorder.Elapsed;
+            RecordText.Text = "REC " + (t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : t.ToString(@"m\:ss"));
+            RecordText.Foreground = new SolidColorBrush(Palette.Hot);
+        }
+        string tip = rec ? "Stop recording and see the report" : "Record a session (e.g. while you game), then see a full report";
+        ToolTipService.SetToolTip(RecordButton, tip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RecordButton, rec ? "Stop recording" : "Record a session");
+    }
+
+    private void ShowReport(RecordedSession session)
+    {
+        HelpOverlay.Visibility = Visibility.Collapsed;
+        ReportOverlay.Visibility = Visibility.Visible;
+        _frameTimer.Stop();
+        Report.Show(session);
+    }
+
+    private void Report_CloseRequested(object? sender, EventArgs e) => CloseReport();
+
+    private void ReportOverlay_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, ReportOverlay)) CloseReport();
+    }
+
+    private void CloseReport()
+    {
+        ReportOverlay.Visibility = Visibility.Collapsed;
+        if (!OverlayOpen) _frameTimer.Start();
+        FlowCanvas.Focus(FocusState.Pointer);
+    }
+
+    private void OpenRecordingsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        ShellOpen.ShowFolder(Recorder.FolderPath);
+    }
+
+    private void FillRecordingsList()
+    {
+        var files = Recorder.ListRecordings().Where(f => !_recorder.IsRecording || f.FullName != _recorder.CsvPath).ToList();
+        RecordingsText.Text = files.Count == 0
+            ? "Press the record button (next to ?) to record a session, e.g. while you game. When you stop, you get a full report."
+            : "Click one to see its report again.";
+
+        RecordingsList.Children.Clear();
+        foreach (var file in files.Take(5))
+        {
+            int seconds;
+            try { seconds = Math.Max(0, File.ReadLines(file.FullName).Count() - 1); }
+            catch { seconds = 0; }
+            var t = TimeSpan.FromSeconds(seconds);
+            string length = t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes:00} min" : t.TotalMinutes >= 1 ? $"{t.Minutes} min" : $"{t.Seconds} s";
+            var link = new HyperlinkButton
+            {
+                Content = $"{file.CreationTime:d MMM yyyy, HH:mm} · {length}",
+                Padding = new Thickness(0, 2, 0, 2),
+                FontSize = 12,
+            };
+            ToolTipService.SetToolTip(link, file.FullName);
+            link.Click += (_, _) =>
+            {
+                SettingsFlyout.Hide();
+                try { ShowReport(RecordingCsv.Load(file.FullName)); }
+                catch (Exception ex) { CrashLog.Note(ex, "Opening a recording"); ShowToast("Couldn't open that recording."); }
+            };
+            RecordingsList.Children.Add(link);
+        }
     }
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _frameTimer.Stop();
+        if (_recorder.IsRecording) _recorder.Stop();
+        _recorder.Dispose();
         _hub.SnapshotReady -= OnSnapshot;
         _hub.Dispose();
         _settings.Save();

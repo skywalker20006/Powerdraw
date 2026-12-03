@@ -25,6 +25,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="146" />
             </Grid.ColumnDefinitions>
 
@@ -45,17 +46,27 @@
                 </StackPanel>
             </Grid>
 
-            <Button Grid.Column="1" x:Name="HelpButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+            <Button Grid.Column="1" x:Name="RecordButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                    ToolTipService.ToolTip="Record a session (e.g. while you game), then see a full report"
+                    AutomationProperties.Name="Record a session" Padding="10,6" Click="RecordButton_Click">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="RecordIcon" Glyph="&#xE7C8;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
+                    <TextBlock x:Name="RecordText" Visibility="Collapsed" FontFamily="{StaticResource VoltFont}" FontSize="13"
+                               FontWeight="SemiBold" CharacterSpacing="120" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+
+            <Button Grid.Column="2" x:Name="HelpButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
                     ToolTipService.ToolTip="How PowerDraw measures" AutomationProperties.Name="How PowerDraw measures"
                     Padding="10,6" Click="HelpButton_Click">
                 <FontIcon Glyph="&#xE9CE;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
             </Button>
 
-            <Button Grid.Column="2" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+            <Button Grid.Column="3" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
                     ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings" Padding="10,6">
                 <FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
                 <Button.Flyout>
-                    <Flyout Placement="BottomEdgeAlignedRight">
+                    <Flyout x:Name="SettingsFlyout" Placement="BottomEdgeAlignedRight" Opening="SettingsFlyout_Opening">
                         <StackPanel Width="300" Spacing="14">
                             <TextBlock Text="SETTINGS" FontFamily="{StaticResource VoltFont}" FontWeight="SemiBold" CharacterSpacing="200"
                                        Foreground="{StaticResource VoltCyanBrush}" />
@@ -65,11 +76,32 @@
                             <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping NVIDIA GPU"
                                           OnContent="On (saves battery)" OffContent="Off (always sample)"
                                           Toggled="DontWakeGpuToggle_Toggled" />
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Show in diagram" FontSize="13" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}"
+                                           Text="Hiding a circle only removes it from the diagram. Its watts still count towards the totals." />
+                                <CheckBox x:Name="ShowScreenBox" Content="Screen (estimate)" Click="ShowCircle_Click" />
+                                <CheckBox x:Name="ShowFansBox" Content="Fans (estimate)" Click="ShowCircle_Click" />
+                                <CheckBox x:Name="ShowUsbPortsBox" Content="USB ports (estimate)" Click="ShowCircle_Click"
+                                          ToolTipService.ToolTip="Windows can't measure power going out of the USB ports, so this is worked out from the extra battery drain when a device is plugged in." />
+                            </StackPanel>
                             <StackPanel Spacing="6">
                                 <TextBlock Text="Platform calibration" FontSize="13" />
                                 <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}"
                                            Text="On AC, charger output is estimated as CPU + GPU + platform. The platform figure (screen, SSD, RAM, fans…) is learned automatically whenever you run on battery." />
                                 <Button Content="Reset calibration" Click="ResetCalibration_Click" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Recordings" FontSize="13" />
+                                <TextBlock x:Name="RecordingsText" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}" />
+                                <StackPanel x:Name="RecordingsList" />
+                                <Button Content="Open recordings folder" Click="OpenRecordingsFolder_Click" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Crash reports" FontSize="13" />
+                                <TextBlock x:Name="CrashReportsText" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}" />
+                                <StackPanel x:Name="CrashReportsList" />
+                                <Button Content="Open crash reports folder" Click="OpenCrashFolder_Click" Margin="0,4,0,0" />
                             </StackPanel>
                             <TextBlock x:Name="AboutText" FontSize="11" Foreground="{StaticResource VoltDimBrush}" Margin="0,4,0,0" />
                         </StackPanel>
@@ -149,6 +181,12 @@
         <Grid x:Name="HelpOverlay" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed"
               Background="#F2020409" Tapped="HelpOverlay_Tapped">
             <views:HelpPanel x:Name="Help" MaxWidth="1000" Margin="32,4,32,24" CloseRequested="Help_CloseRequested" />
+        </Grid>
+
+        <!-- Session report (after a recording) -->
+        <Grid x:Name="ReportOverlay" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed"
+              Background="#F2020409" Tapped="ReportOverlay_Tapped">
+            <views:SessionReport x:Name="Report" MaxWidth="1240" Margin="32,4,32,24" CloseRequested="Report_CloseRequested" />
         </Grid>
     </Grid>
 </Window>
