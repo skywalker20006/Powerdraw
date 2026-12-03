@@ -2,6 +2,12 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### 🐞 Fixed
+
+- The session report's fun fact no longer says the battery "had to help" just because the charger peaked near its rating. It now says so only when the battery really did help, and otherwise notes that the charger kept up (and whether it was also charging the battery at the time).
+
 ## v0.3.0 (2026-12-03)
 
 ### ✨ New

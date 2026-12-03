@@ -230,7 +230,8 @@ public sealed class SessionReport : UserControl
         {
             facts.Children.Add(KeyValue("Charger output (est.)", $"avg {W(ch.Avg)} · peak {W(ch.Peak)}"));
             facts.Children.Add(KeyValue("Peak charger load", $"{ch.Peak / Math.Max(1, st.ChargerRatingW) * 100:0} % of {W(st.ChargerRatingW)}"));
-            facts.Children.Add(KeyValue("Charger at its limit", $"{st.ChargerMaxedShare * 100:0} % of the time on AC"));
+            double maxed = st.ChargerMaxedShare * 100;
+            facts.Children.Add(KeyValue("Charger at its limit", (maxed is > 0 and < 0.5 ? "under 1" : maxed.ToString("0")) + " % of the time on AC"));
         }
         if (st.BatteryDrainedWh > 0.01) facts.Children.Add(KeyValue("Drawn from the battery", Wh(st.BatteryDrainedWh)));
         if (st.BatteryChargedWh > 0.01) facts.Children.Add(KeyValue("Put into the battery", Wh(st.BatteryChargedWh)));
@@ -303,9 +304,18 @@ public sealed class SessionReport : UserControl
                 : $"The CPU used {cpu / gpu:0.0}× as much energy as the GPU."));
 
         if (st.Charger is { } ch && st.ChargerRatingW > 0)
-            facts.Add((((char)0xE945).ToString(), ch.Peak >= st.ChargerRatingW * 0.9
-                ? $"You pushed the {W(st.ChargerRatingW)} charger to its limit, and the battery had to help."
-                : $"Even at the peak, the {W(st.ChargerRatingW)} charger had {W(st.ChargerRatingW - ch.Peak)} to spare."));
+        {
+            // Only say the battery helped when it really did ("AC + battery assist"), not just because the peak was high.
+            double assist = st.Modes.FirstOrDefault(m => m.Mode == PowerMode.AcAssist).Share;
+            string rating = W(st.ChargerRatingW);
+            string text = assist > 0
+                ? $"The load went past what the {rating} charger could supply for {Duration(TimeSpan.FromSeconds(st.Duration.TotalSeconds * assist))}, so the battery had to help."
+                : ch.Peak >= st.ChargerRatingW * 0.9
+                    ? $"At its peak the {rating} charger was at {ch.Peak / st.ChargerRatingW * 100:0} % of its rating"
+                      + (st.BatteryChargedWh > 0.1 ? " (it was also charging the battery)" : "") + ", but it kept up: the battery never had to help."
+                    : $"Even at the peak, the {rating} charger had {W(st.ChargerRatingW - ch.Peak)} to spare.";
+            facts.Add((((char)0xE945).ToString(), text));
+        }
 
         var grid = EqualColumns(2);
         grid.RowSpacing = 10;
