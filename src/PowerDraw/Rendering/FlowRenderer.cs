@@ -514,9 +514,12 @@ internal sealed class FlowRenderer : IDisposable
         var charger = new Node
         {
             Kind = NodeKind.Charger, Pos = new(w * 0.13f, hasBattery ? h * 0.30f : h * 0.52f), R = r, Visible = true,
-            Label = $"CHARGER · {ratingW.ToString("0", Inv)} W",
+            // A desktop has a power supply rather than a charger; a smart one measures its own output.
+            Label = $"{(hasBattery ? "CHARGER" : "POWER SUPPLY")} · {ratingW.ToString("0", Inv)} W",
             Value = _charger.Value, Fraction = _charger.Value / Math.Max(1, ratingW),
-            Sub = !onAc ? "UNPLUGGED" : s?.ChargerAdequate == false ? "TOO WEAK" : $"{Math.Max(0, ratingW - _charger.Value).ToString("0", Inv)} W SPARE · EST",
+            Sub = !onAc ? "UNPLUGGED" : s?.ChargerAdequate == false ? "TOO WEAK"
+                : s?.Psu is { } psu ? (psu.InputW is { } wall ? $"≈ {wall.ToString("0", Inv)} W FROM WALL" : "MEASURED")
+                : $"{Math.Max(0, ratingW - _charger.Value).ToString("0", Inv)} W SPARE · EST",
             Color = onAc ? Palette.Charger : Palette.Dim, Dimmed = !onAc,
         };
 
@@ -574,7 +577,8 @@ internal sealed class FlowRenderer : IDisposable
         var platform = new Node
         {
             Kind = NodeKind.Platform, Pos = new(loadX, hasGpu ? (satellites ? h * 0.80f : h * 0.83f) : h * 0.72f), R = r, Visible = true,
-            Label = "PLATFORM", Value = _platform.Value, Fraction = _platform.Value / 40f,
+            // A desktop's motherboard, drives, fans and lighting draw far more than a laptop's.
+            Label = "PLATFORM", Value = _platform.Value, Fraction = _platform.Value / (hasBattery ? 40f : 150f),
             Sub = s is null ? "" : satellites
                 ? $"OTHER {otherW.ToString("0.0", Inv)} W" + (s.SystemMeasured ? "" : " · EST")
                 : s.SystemMeasured ? "SCREEN · SSD · FANS" : "SCREEN · SSD · EST",
@@ -646,7 +650,7 @@ internal sealed class FlowRenderer : IDisposable
         Connect(_links[1], n.Battery, n.Hub, sourceSide: true, MathF.Abs(_battery.Value), 80, battDir, n.Battery.Color, n.Battery.Visible);
         Connect(_links[2], n.Hub, n.Cpu, sourceSide: false, _cpu.Value, _cpuPeak, 1, n.Cpu.Color, n.Cpu.Visible);
         Connect(_links[3], n.Hub, n.Gpu, sourceSide: false, _gpu.Value, gpuMax, 1, n.Gpu.Color, n.Gpu.Visible);
-        Connect(_links[4], n.Hub, n.Platform, sourceSide: false, _platform.Value, 40, 1, n.Platform.Color, n.Platform.Visible);
+        Connect(_links[4], n.Hub, n.Platform, sourceSide: false, _platform.Value, n.Battery.Visible ? 40 : 150, 1, n.Platform.Color, n.Platform.Visible);
         ConnectSatellite(_links[5], n.Platform, n.Screen, _screen.Value, 8);
         ConnectSatellite(_links[6], n.Platform, n.Fans, _fans.Value, 6);
         ConnectStraight(_links[7], n.Hub, n.Ports, _portsW.Value, 15);

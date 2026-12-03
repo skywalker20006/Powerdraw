@@ -2,6 +2,13 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **🖥️ Desktop PCs with a smart power supply.** Corsair HXi/RMi and NZXT E-series power supplies measure their own output and report it over USB, and PowerDraw now reads it. On a desktop with one, the total draw, CPU, GPU and "rest of the PC" are all **measured**, not estimated. A new **POWER SUPPLY** card shows output, each rail (+12V, +5V, +3.3V), input voltage, temperature and fan, plus power from the wall and efficiency (estimated from the maker's efficiency curve, as these PSUs don't report it). PowerDraw only reads: it never changes the PSU's fan or protection settings. *New and not yet tested on a real smart PSU: if you have one, please send a hardware report.*
+- **Desktop mode.** On a PC without a battery, the CHARGER circle becomes **POWER SUPPLY** (with its rating), the empty battery card is hidden, and the diagram's scale fits a desktop.
+
 ## v0.4.2 (2026-12-04)
 
 ### 🐞 Fixed

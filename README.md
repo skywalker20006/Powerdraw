@@ -72,10 +72,14 @@ Some numbers come straight from the hardware; others have to be worked out. Powe
 | **Battery** watts, health, voltage | Windows battery API | Measured |
 | **Total draw on battery** | The battery's discharge rate | Measured |
 | **Charger output on AC** | CPU + GPU + platform + USB ports + battery charging | Estimated |
+| **Total draw on a desktop** | A smart power supply's own output reading (Corsair HXi/RMi, NZXT E-series) | Measured |
+| **Power from the wall** (desktop) | The power supply's output and its maker's efficiency curve | Estimated |
 | **Screen, fans, other** | A model learned while on battery, using brightness and fan speed | Estimated |
 | **USB ports** | How much the drain rose when a device was plugged in | Estimated |
 
 **Why is the charger an estimate?** Windows has no way to read how many watts the charger is delivering. But on battery, the battery's drain *is* the true total. So PowerDraw learns what everything except the CPU and GPU uses, and adds that back on AC. Run on battery for a few minutes and it calibrates itself to your laptop.
+
+**On a desktop?** There's no battery, so PowerDraw reads the total from a **smart power supply** instead: Corsair HXi/RMi and NZXT E-series PSUs measure their own output and report it over USB. Then the total, CPU, GPU and "rest of the PC" are all measured. Only the power taken from the wall is estimated (from the maker's efficiency curve), because these PSUs don't measure it. PowerDraw only *reads* the PSU, the same way Corsair iCUE, HWiNFO and LibreHardwareMonitor do, and never changes its fan or protection settings. Without a smart PSU, CPU and GPU are still measured, but the rest of the PC is a rough estimate.
 
 ## ⬇️ Download
 
@@ -105,6 +109,7 @@ PowerDraw shows what your laptop can report, and any circle whose sensor isn't a
 | GPU power, temperature, load | NVIDIA GPUs; AMD Radeon cards (new, not yet tested on real hardware) |
 | Battery, charger estimate, screen, USB ports | Any Windows laptop with a battery |
 | Fan speeds (FANS circle) | ASUS laptops |
+| Measured total on a desktop | Corsair HX750i/850i/1000i/1200i/1500i, RM650i/750i/850i/1000i; NZXT E500/E650/E850 (new, not yet tested on real hardware) |
 
 Don't want a circle? The SCREEN, FANS and USB PORTS circles can each be hidden in **Settings → Show in diagram**. Their watts still count towards the totals.
 
@@ -116,7 +121,7 @@ Don't want a circle? The SCREEN, FANS and USB PORTS circles can each be hidden i
 |---|---|---|---|---|
 | ASUS TUF F15 | Intel Core i7-13620H | NVIDIA RTX 4070 Laptop GPU | 240 W | Windows 11 |
 
-Everything else in the Compatibility table is what *should* work based on the Windows APIs used, not what has been tried. If you run it on another laptop, I'd love to hear how it went, good or bad. **Settings → Hardware report** saves a list of what your laptop can and can't measure (no personal details). Please send it along, as it's what tells me how to support your laptop. The **?** page also shows this under *On this laptop*.
+Everything else in the Compatibility table is what *should* work based on the Windows APIs used, not what has been tried. If you run it on another laptop or a desktop, I'd love to hear how it went, good or bad. **Settings → Hardware report** saves a list of what your PC can and can't measure (no personal details). Please send it along, as it's what tells me how to support your hardware. The **?** page also shows this under *On this PC*.
 
 **Known limitations:**
 
@@ -183,6 +188,7 @@ Built with WinUI 3 (Windows App SDK, self-contained) and Win2D.
 - Code signing, so SmartScreen stops complaining
 - GPU power for Intel Arc graphics
 - Fan speeds on more laptop brands
+- More smart power supplies (e.g. Corsair AXi, ASUS ROG Thor)
 
 ## 📄 License
 

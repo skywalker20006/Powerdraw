@@ -77,13 +77,22 @@ public sealed partial class HelpPanel : UserControl
             : "No separate graphics card found. Built-in graphics are counted in the CPU's power.");
 
         AddLaptopRow("Battery", st.HasBattery ? Support.Measured : Support.Missing,
-            st.HasBattery ? "Charge, discharge, health and voltage from Windows." : "No battery found, so totals can't be measured.");
+            st.HasBattery ? "Charge, discharge, health and voltage from Windows."
+            : st.PsuModel is not null ? "No battery (a desktop). Not needed: the power supply measures the total."
+            : "No battery found, so the total can't be measured.");
         AddLaptopRow("Screen", st.HasScreen ? Support.Estimated : Support.Missing,
             st.HasScreen ? "Brightness and refresh rate are read; watts are learned." : "No built-in display with brightness control.");
         AddLaptopRow("Fans", st.FanCount > 0 ? Support.Estimated : Support.Missing,
             st.FanCount > 0 ? $"{st.FanCount} fan speed(s) read from ASUS's interface; watts are learned."
             : "Fan speeds are only read on ASUS laptops so far. Fan power still counts, under PLATFORM.");
-        AddLaptopRow("Charger", Support.Estimated, "Windows can't read charger watts; worked out on AC.");
+        if (st.PsuModel is { } psu)
+            AddLaptopRow("Power supply", Support.Measured,
+                $"{psu} measures its own output, so the total is measured. Power from the wall is estimated from its efficiency curve.");
+        else if (!st.HasBattery)
+            AddLaptopRow("Power supply", Support.Estimated,
+                "No smart power supply found, so the total is CPU + GPU + a learned estimate. Corsair HXi/RMi and NZXT E-series PSUs report their own power.");
+        else
+            AddLaptopRow("Charger", Support.Estimated, "Windows can't read charger watts; worked out on AC.");
     }
 
     private void AddLaptopRow(string name, Support support, string detail)
@@ -170,6 +179,7 @@ public sealed partial class HelpPanel : UserControl
             ("Brightness + refresh rate", "Windows display settings", "SCREEN", "watts from the learned model", Palette.Screen, false, "Brightness read, watts learned"),
             ("ASUS fan controller (ACPI)", "Fan RPM, read-only", "FANS", "watts from the learned model", Palette.Fans, false, "Speed read, watts learned"),
             ("USB devices (Windows Plug and Play)", "Phones, drives, headsets; not mice", "USB PORTS", "watts from extra battery drain", Palette.Ports, false, "Device seen, watts worked out"),
+            ("Smart power supply (USB, desktops)", "Corsair HXi/RMi, NZXT E-series; read-only", "POWER SUPPLY", "output · rails · temp · fan", Palette.Charger, true, "Reported by the PSU itself"),
         ];
 
         AddHeader(c, "SOURCE", 0, 0);

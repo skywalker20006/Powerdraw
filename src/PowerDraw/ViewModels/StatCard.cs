@@ -25,7 +25,14 @@ public sealed class StatRow : Bindable
 
     public StatRow(string label) => Label = label;
 
-    public string Label { get; }
+    private string _label = "";
+
+    /// <summary>Shown label. Rows are still looked up by their original label (see <see cref="StatCard.Relabel"/>).</summary>
+    public string Label
+    {
+        get => _label;
+        set => Set(ref _label, value);
+    }
 
     public string Value
     {
@@ -77,5 +84,11 @@ public sealed class StatCard : Bindable
     public string this[string label]
     {
         set { if (_byLabel.TryGetValue(label, out var row)) row.Value = value; }
+    }
+
+    /// <summary>Changes what a row shows as its label; it's still set through its original one.</summary>
+    public void Relabel(string label, string shown)
+    {
+        if (_byLabel.TryGetValue(label, out var row)) row.Label = shown;
     }
 }

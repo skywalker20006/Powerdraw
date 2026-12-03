@@ -53,7 +53,7 @@ public sealed class AppSettings
                 if (s is not null)
                 {
                     s.ChargerRatingW = Math.Clamp(s.ChargerRatingW, 15, 500);
-                    s.PlatformW = Math.Clamp(s.PlatformW, 2, 80);
+                    s.PlatformW = Math.Clamp(s.PlatformW, 2, 300);
                     return s;
                 }
             }

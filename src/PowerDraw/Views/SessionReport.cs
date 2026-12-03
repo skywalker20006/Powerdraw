@@ -151,7 +151,9 @@ public sealed class SessionReport : UserControl
     private void BuildTiles(SessionStats st)
     {
         var grid = EqualColumns(5);
-        string est = st.EstimatedShare >= 0.999 ? "estimated (on AC)" : st.EstimatedShare > 0.001 ? "partly estimated" : "measured on battery";
+        string est = st.EstimatedShare >= 0.999 ? (IsDesktop(st) ? "estimated (no smart PSU)" : "estimated (on AC)")
+            : st.EstimatedShare > 0.001 ? "partly estimated"
+            : IsDesktop(st) ? "measured by the power supply" : "measured on battery";
 
         AddAt(grid, 0, Tile("ENERGY USED", Wh(st.SystemWh), PhoneCharges(st.SystemWh), Palette.Charger));
         AddAt(grid, 1, Tile("AVERAGE DRAW", W(st.System!.Avg), est, Palette.Core));
@@ -161,7 +163,7 @@ public sealed class SessionReport : UserControl
         if (st.BatteryStartPct is { } b0 && st.BatteryEndPct is { } b1 && st.Modes.Any(m => m.Mode is PowerMode.Battery or PowerMode.AcAssist))
             AddAt(grid, 4, Tile("BATTERY", $"{b0:0} → {b1:0} %", $"{Wh(st.BatteryDrainedWh)} drained", Palette.BatteryDrain));
         else if (st.Charger is { } ch)
-            AddAt(grid, 4, Tile("CHARGER", W(ch.Avg), $"avg · peak {W(ch.Peak)} of {W(st.ChargerRatingW)}", Palette.BatteryCharge));
+            AddAt(grid, 4, Tile(IsDesktop(st) ? "POWER SUPPLY" : "CHARGER", W(ch.Avg), $"avg · peak {W(ch.Peak)} of {W(st.ChargerRatingW)}", Palette.BatteryCharge));
         else
             AddAt(grid, 4, Tile("BATTERY", "—", "", Palette.BatteryDrain));
 
@@ -228,10 +230,11 @@ public sealed class SessionReport : UserControl
         var facts = new StackPanel { Spacing = 4, Margin = new Thickness(0, 6, 0, 0) };
         if (st.Charger is { } ch)
         {
-            facts.Children.Add(KeyValue("Charger output (est.)", $"avg {W(ch.Avg)} · peak {W(ch.Peak)}"));
-            facts.Children.Add(KeyValue("Peak charger load", $"{ch.Peak / Math.Max(1, st.ChargerRatingW) * 100:0} % of {W(st.ChargerRatingW)}"));
+            string supplyName = IsDesktop(st) ? "Power supply" : "Charger";
+            facts.Children.Add(KeyValue($"{supplyName} output{(st.EstimatedShare < 0.001 ? "" : " (est.)")}", $"avg {W(ch.Avg)} · peak {W(ch.Peak)}"));
+            facts.Children.Add(KeyValue($"Peak {supplyName.ToLowerInvariant()} load", $"{ch.Peak / Math.Max(1, st.ChargerRatingW) * 100:0} % of {W(st.ChargerRatingW)}"));
             double maxed = st.ChargerMaxedShare * 100;
-            facts.Children.Add(KeyValue("Charger at its limit", (maxed is > 0 and < 0.5 ? "under 1" : maxed.ToString("0")) + " % of the time on AC"));
+            facts.Children.Add(KeyValue($"{supplyName} at its limit", (maxed is > 0 and < 0.5 ? "under 1" : maxed.ToString("0")) + (IsDesktop(st) ? " % of the time" : " % of the time on AC")));
         }
         if (st.BatteryDrainedWh > 0.01) facts.Children.Add(KeyValue("Drawn from the battery", Wh(st.BatteryDrainedWh)));
         if (st.BatteryChargedWh > 0.01) facts.Children.Add(KeyValue("Put into the battery", Wh(st.BatteryChargedWh)));
@@ -307,13 +310,13 @@ public sealed class SessionReport : UserControl
         {
             // Only say the battery helped when it really did ("AC + battery assist"), not just because the peak was high.
             double assist = st.Modes.FirstOrDefault(m => m.Mode == PowerMode.AcAssist).Share;
-            string rating = W(st.ChargerRatingW);
+            string rating = W(st.ChargerRatingW) + (IsDesktop(st) ? " power supply" : " charger");
             string text = assist > 0
-                ? $"The load went past what the {rating} charger could supply for {Duration(TimeSpan.FromSeconds(st.Duration.TotalSeconds * assist))}, so the battery had to help."
+                ? $"The load went past what the {rating} could supply for {Duration(TimeSpan.FromSeconds(st.Duration.TotalSeconds * assist))}, so the battery had to help."
                 : ch.Peak >= st.ChargerRatingW * 0.9
-                    ? $"At its peak the {rating} charger was at {ch.Peak / st.ChargerRatingW * 100:0} % of its rating"
+                    ? $"At its peak the {rating} was at {ch.Peak / st.ChargerRatingW * 100:0} % of its rating"
                       + (st.BatteryChargedWh > 0.1 ? " (it was also charging the battery)" : "") + ", but it kept up: the battery never had to help."
-                    : $"Even at the peak, the {rating} charger had {W(st.ChargerRatingW - ch.Peak)} to spare.";
+                    : $"Even at the peak, the {rating} had {W(st.ChargerRatingW - ch.Peak)} to spare.";
             facts.Add((((char)0xE945).ToString(), text));
         }
 
@@ -337,6 +340,7 @@ public sealed class SessionReport : UserControl
         var version = typeof(SessionReport).Assembly.GetName().Version;
         string note = st.EstimatedShare > 0.001
             ? $"On AC the total is estimated (CPU + GPU + learned platform), so {st.EstimatedShare * 100:0} % of this session is estimated. On battery it's measured. "
+            : IsDesktop(st) ? "The power supply measured the totals for the whole session. "
             : "The whole session was on battery, so the totals are measured. ";
         _body.Children.Add(new TextBlock
         {
@@ -620,6 +624,9 @@ public sealed class SessionReport : UserControl
         if (s is null) return;
         AddTableRow(table, [name, W(s.Avg), W(s.Peak), W(s.Min), Wh(wh)], header: false, accent: color);
     }
+
+    /// <summary>Recorded on a machine without a battery: a desktop, whose "charger" is its power supply.</summary>
+    private static bool IsDesktop(SessionStats st) => st.Modes.Count > 0 && st.Modes.All(m => m.Mode == PowerMode.AcNoBattery);
 
     private static double Slice(SessionStats st, string name) => st.Breakdown.FirstOrDefault(x => x.Name == name)?.Wh ?? 0;
 

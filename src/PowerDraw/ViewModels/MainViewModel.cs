@@ -27,6 +27,10 @@ public sealed class MainViewModel
     public StatCard Ports { get; } = new("USB PORTS", Palette.Ports,
         "Output", "Devices", "Source");
 
+    /// <summary>Only shown on a desktop with a smart power supply (Corsair HXi/RMi, NZXT E-series).</summary>
+    public StatCard Psu { get; } = new("POWER SUPPLY", Palette.Charger,
+        "Output", "From the wall", "Efficiency", "Input voltage", "+12V", "+5V", "+3.3V", "Temperature", "Fan");
+
     public ObservableCollection<StatCard> Cards { get; }
 
     public MainViewModel()
@@ -40,7 +44,15 @@ public sealed class MainViewModel
         Source.Subtitle = s.OnAc ? "Plugged in" : "Unplugged";
         Source["Mode"] = ModeText(s.Mode);
         Source["Charger rating"] = W0(s.ChargerRatingW);
-        Source["Charger output"] = s.OnAc ? W(s.ChargerW) + "  est." : "—";
+        Source["Charger output"] = s.OnAc ? W(s.ChargerW) + (s.Psu?.OutputW is not null ? "  measured" : "  est.") : "—";
+        bool desktop = s.Battery is null;
+        if (desktop) Source.Subtitle = s.Psu is { } sp ? $"Desktop · {sp.Model}" : "Desktop · no smart power supply";
+        foreach (var (row, name) in new[] { ("Charger rating", " rating"), ("Charger output", " output"), ("Charger load", " load") })
+            Source.Relabel(row, (desktop ? "Power supply" : "Charger") + name);
+        // A desktop has no battery: its card would only ever say so.
+        if (desktop) Cards.Remove(Battery);
+        else if (!Cards.Contains(Battery)) Cards.Insert(Cards.IndexOf(Source) + 1, Battery);
+        UpdatePsu(s.Psu);
         Source["Headroom"] = s.OnAc ? W(s.ChargerHeadroomW) : "—";
         Source["Charger load"] = s.OnAc && s.ChargerRatingW > 0 ? Pct(s.ChargerW / s.ChargerRatingW * 100) : "—";
         Source["Total system draw"] = W(s.SystemW) + (s.SystemMeasured ? "  measured" : "  est.");
@@ -138,6 +150,38 @@ public sealed class MainViewModel
             : "Default · unplug for a few minutes";
         if (s.Ports is not null && !s.OnAc) calibration += " · paused (USB device)";
         Platform["Calibration"] = calibration;
+    }
+
+    private void UpdatePsu(PsuReading? p)
+    {
+        // The card appears (after POWER SOURCE) only while a smart power supply is being read.
+        if (p is null)
+        {
+            Cards.Remove(Psu);
+            return;
+        }
+        if (!Cards.Contains(Psu)) Cards.Insert(1, Psu);
+
+        Psu.Subtitle = p.Model + " · measures its own output";
+        Psu["Output"] = W(p.OutputW) + "  measured";
+        Psu["From the wall"] = p.InputW is { } i ? W(i) + "  est." : "Not reported";
+        Psu["Efficiency"] = p.Efficiency is { } e ? Pct(e * 100) + "  est." : "—";
+        Psu["Input voltage"] = p.InputVolts is { } v ? v.ToString("0", Inv) + " V" : "—";
+        Psu["+12V"] = Rail(p, "+12V");
+        Psu["+5V"] = Rail(p, "+5V");
+        Psu["+3.3V"] = Rail(p, "+3.3V");
+        Psu["Temperature"] = p.TemperatureC is { } t ? t.ToString("0", Inv) + " °C" : "—";
+        Psu["Fan"] = p.FanRpm is { } f ? (f < 1 ? "Stopped (zero-RPM mode)" : f.ToString("0", Inv) + " RPM") : "—";
+    }
+
+    /// <summary>A rail's power and current; rails that share a voltage (NZXT's three +12V rails) are added up.</summary>
+    private static string Rail(PsuReading p, string prefix)
+    {
+        // "+12V" matches "+12V" and "+12V CPU", but not e.g. "+12Vx".
+        var rails = p.Rails.Where(r => r.Name == prefix || r.Name.StartsWith(prefix + " ", StringComparison.Ordinal)).ToList();
+        if (rails.Count == 0 || rails.All(r => r.Watts is null)) return "—";
+        double watts = rails.Sum(r => r.Watts ?? 0), amps = rails.Sum(r => r.Amps ?? 0);
+        return amps > 0 ? $"{W(watts)} · {amps.ToString("0.0", Inv)} A" : W(watts);
     }
 
     public static string ModeText(PowerMode mode) => mode switch

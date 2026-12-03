@@ -207,7 +207,7 @@ internal sealed class PlatformModel
         }
 
         if (!SolveLinear(a, b, Features)) return;
-        Theta[0] = Math.Clamp(b[0], 1, 80);
+        Theta[0] = Math.Clamp(b[0], 1, 300); // up to desktop-sized platforms
         Theta[1] = Math.Clamp(b[1], 0, 20);
         Theta[2] = Math.Clamp(b[2], 0, 10);
         Theta[3] = Math.Clamp(b[3], 0, 5);

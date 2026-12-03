@@ -178,6 +178,7 @@ public sealed partial class MainWindow : Window
             brush.Color = green ? Palette.Greenify(_originalBrushColors[key]) : _originalBrushColors[key];
         }
         foreach (var card in ViewModel.Cards) card.SetGreen(green);
+        ViewModel.Psu.SetGreen(green); // also when it isn't showing yet
         _history.Green = green;
         ChartCanvas.Invalidate();
         if (_latest is not null) UpdateModePill(_latest);
@@ -340,6 +341,18 @@ public sealed partial class MainWindow : Window
     {
         FillRecordingsList();
         _ = FillDeviceInfoAsync();
+
+        // A desktop has a power supply, not a charger; a smart PSU knows its own rating.
+        if (_latest?.Psu is { RatingW: { } psuRating } psu)
+        {
+            ChargerRatingBox.Header = $"Power supply rating: {psuRating:0} W (from your {psu.Model})";
+            ChargerRatingBox.IsEnabled = false;
+        }
+        else
+        {
+            ChargerRatingBox.Header = _latest is { Battery: null } ? "Power supply rating (watts)" : "Charger rating (watts)";
+            ChargerRatingBox.IsEnabled = true;
+        }
 
         var reports = CrashLog.ListReports();
         int crashes = reports.Count(CrashLog.IsCrash), errors = reports.Count - crashes;

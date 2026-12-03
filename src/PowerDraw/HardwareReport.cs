@@ -74,7 +74,9 @@ internal static class HardwareReport
             Line("Screen", st.HasScreen ? "Brightness read; watts estimated" : "Not available (no built-in display with brightness control)");
             Line("Fans", st.FanCount > 0 ? $"Speeds read: ASUS, {st.FanCount} fan(s); watts estimated" : "Not available: fan speeds are only read on ASUS laptops so far");
             Line("USB ports", "Devices listed by Windows; watts estimated");
-            Line("Charger", "Estimated on AC (Windows can't read charger watts)");
+            Line(st.HasBattery ? "Charger" : "Power supply", st.PsuModel is { } psu
+                ? $"Measured output ({psu}); power from the wall estimated"
+                : st.HasBattery ? "Estimated on AC (Windows can't read charger watts)" : "Estimated: no smart power supply found");
         }
 
         Section("GRAPHICS ADAPTERS");
@@ -100,6 +102,26 @@ internal static class HardwareReport
             AppendAmd(sb);
         }
 
+        Section("SMART POWER SUPPLY (USB)");
+        try
+        {
+            var found = HidDevice.Enumerate()
+                .Where(d => d.Vid is CorsairPsu.VendorId or NzxtPsu.VendorId)
+                .Select(d => (d.Vid, d.Pid)).Distinct().ToList();
+            var psus = found.Where(d => d.Vid == CorsairPsu.VendorId && CorsairPsu.Models.ContainsKey(d.Pid) ||
+                                        d.Vid == NzxtPsu.VendorId && NzxtPsu.Models.ContainsKey(d.Pid)).ToList();
+            sb.AppendLine(psus.Count > 0
+                ? "  " + string.Join(", ", psus.Select(d => (d.Vid == CorsairPsu.VendorId ? CorsairPsu.Models[d.Pid].Name : NzxtPsu.Models[d.Pid].Name) + $" [{d.Vid:X4}:{d.Pid:X4}]"))
+                : "  none found");
+            // Other Corsair/NZXT USB devices: may be a PSU model PowerDraw doesn't know yet.
+            var others = found.Except(psus).Select(d => $"{d.Vid:X4}:{d.Pid:X4}").ToList();
+            if (others.Count > 0) sb.AppendLine("  other Corsair/NZXT USB devices: " + string.Join(", ", others));
+        }
+        catch
+        {
+            sb.AppendLine("  couldn't list USB devices");
+        }
+
         Section("FAN INTERFACES");
         Line("ASUS ATKACPI", st is { FanCount: > 0 } ? $"found, {st.FanCount} fan(s)" : "not found");
         var acpiFans = HardwareInfo.AcpiFans();
@@ -117,7 +139,8 @@ internal static class HardwareReport
             static string W(double? w) => w is { } v ? v.ToString("0.0", Inv) + " W" : "—";
             Line("Power mode", MainViewModel.ModeText(s.Mode) + (s.ChargerAdequate == false ? " (Windows says the charger is too weak)" : ""));
             Line("System", $"{W(s.SystemW)} ({(s.SystemMeasured ? "measured" : "estimated")})");
-            if (s.OnAc) Line("Charger", $"{W(s.ChargerW)} of {s.ChargerRatingW:0} W rating (estimated)");
+            if (s.OnAc) Line(s.Battery is null ? "Power supply" : "Charger",
+                $"{W(s.ChargerW)} of {s.ChargerRatingW:0} W rating ({(s.Psu?.OutputW is not null ? "measured" : "estimated")})");
             if (s.Cpu is { } c)
                 Line("CPU", $"{W(c.PackageW)}{(c.PowerEstimated ? " est." : "")}, load {c.UtilizationPct?.ToString("0", Inv) ?? "—"} %, " +
                             $"clock {(c.EffectiveMHz is { } mhz ? (mhz / 1000).ToString("0.00", Inv) + " GHz" : "—")}");
@@ -132,7 +155,11 @@ internal static class HardwareReport
             if (s.Screen is { } sc) Line("Screen", $"{sc.BrightnessPct:0} % brightness, {sc.RefreshHz?.ToString("0", Inv) ?? "—"} Hz");
             if (s.Fans is { } f) Line("Fans", string.Join(", ", f.Fans.Select(x => $"{x.Name} {x.Rpm} RPM")));
             if (s.Ports is { } p) Line("USB ports", $"{W(p.Watts)} ({p.Devices.Count} device(s), {p.Source})");
-            Line("Calibration", $"{s.CalibrationSamples} sample(s) learned on battery");
+            if (s.Psu is { } psu)
+                Line("PSU", $"{psu.Model}: output {W(psu.OutputW)} (measured), from wall {W(psu.InputW)} (est.), " +
+                            $"{psu.InputVolts?.ToString("0", Inv) ?? "—"} V in, {psu.TemperatureC?.ToString("0", Inv) ?? "—"} °C, fan {psu.FanRpm?.ToString("0", Inv) ?? "—"} RPM; " +
+                            string.Join(", ", psu.Rails.Select(r => $"{r.Name} {r.Volts?.ToString("0.00", Inv) ?? "—"} V {W(r.Watts)}")));
+            Line("Calibration", $"{s.CalibrationSamples} sample(s) learned from a measured total (battery or PSU)");
         }
 
         sb.AppendLine();

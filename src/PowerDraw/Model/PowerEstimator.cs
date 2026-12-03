@@ -60,8 +60,11 @@ internal sealed class PowerEstimator
     }
 
     public PowerSnapshot Build(DateTime now, bool onAc, bool? adequate, CpuReading? cpu, GpuReading? gpu,
-        BatteryReading? battery, ScreenRaw? screen, FanRaw? fans, IReadOnlyList<PortDevice> portDevices, bool userActive)
+        BatteryReading? battery, ScreenRaw? screen, FanRaw? fans, IReadOnlyList<PortDevice> portDevices, bool userActive,
+        PsuReading? psu = null)
     {
+        // A smart desktop PSU measures what it delivers: that's the true total, like a laptop's battery drain.
+        double? psuOutput = battery is null ? psu?.OutputW : null;
         var x = _model.FeaturesFor(screen?.BrightnessPct, screen?.RefreshHz, fans?.Fans, cpu?.UtilizationPct, cpu?.EffectiveMHz);
         bool gpuKnown = gpu is null || !gpu.Awake || gpu.PowerW is not null;
         double gpuW = gpu is { Awake: true } ? gpu.PowerW ?? 0 : 0;
@@ -104,8 +107,10 @@ internal sealed class PowerEstimator
         // Anything that changes the screen's power invalidates a "without the phone" baseline.
         string screenKey = screen is null ? "" :
             $"{Math.Round(screen.BrightnessPct / 10)}|{PlatformModel.IsHighRefresh(screen.RefreshHz)}";
-        // While a USB device is plugged in, the leftover drain includes its charging, so don't learn from it.
-        Calibrate(onAc, hasBattery, rate, trainParts, trainKnown, x, userActive && !anyPorts);
+        // Learn from a measured total: battery drain while unplugged, or a smart PSU's output on a desktop.
+        // While a USB device is plugged in, the leftover includes its charging, so don't learn from it.
+        double? measuredTotal = !onAc && hasBattery && rate < -MinDrainW ? -rate : psuOutput;
+        Calibrate(measuredTotal, trainParts, trainKnown, x, userActive && !anyPorts);
 
         PowerMode mode;
         if (!onAc) mode = PowerMode.Battery;
@@ -118,7 +123,17 @@ internal sealed class PowerEstimator
         bool measured;
         PortsSource portsSource;
 
-        if (mode == PowerMode.Battery && rate < -0.1)
+        if (psuOutput is { } psuW)
+        {
+            // Desktop with a smart PSU: its measured output is the total; what CPU, GPU and USB devices don't
+            // account for is the rest of the PC (motherboard, RAM, drives, fans, lighting, VRM losses).
+            (portsW, portsSource) = _ports.Remembered(portDevices);
+            system = Math.Max(psuW, parts);
+            platform = Math.Max(0, system - parts - portsW);
+            measured = true;
+            charger = system;
+        }
+        else if (mode == PowerMode.Battery && rate < -0.1)
         {
             // Battery drain is the real total; whatever CPU+GPU don't account for is platform (+ ports).
             system = Math.Max(-rate, parts);
@@ -162,13 +177,14 @@ internal sealed class PowerEstimator
         return new PowerSnapshot(
             now, onAc, adequate, mode, cpu, gpu, battery,
             platform, _settings.CalibrationSamples > 0, _settings.CalibrationSamples,
-            system, measured, charger, _settings.ChargerRatingW,
+            system, measured, charger, psu?.RatingW ?? _settings.ChargerRatingW,
             hasBattery ? rate : 0,
             screenReading, fanReading, Math.Max(0, platform - attributed),
             anyPorts
                 ? new PortsReading(portDevices.Select(d => d.Name).ToList(), portsW, portsSource,
                     portDevices.Where(d => d.Kind == PortDeviceKind.Phone).Select(d => d.Name).ToList())
-                : null);
+                : null,
+            psu);
     }
 
     public void ResetCalibration()
@@ -180,16 +196,16 @@ internal sealed class PowerEstimator
         _settings.Save();
     }
 
-    private void Calibrate(bool onAc, bool hasBattery, double rate, double parts, bool partsKnown, double[] x, bool userActive)
+    private void Calibrate(double? measuredTotal, double parts, bool partsKnown, double[] x, bool userActive)
     {
         // Skip while idle too: the screen may be dimmed or off even though brightness still reads the same.
-        if (onAc || !hasBattery || !partsKnown || !userActive || rate > -MinDrainW)
+        if (measuredTotal is not { } total || !partsKnown || !userActive || total < MinDrainW)
         {
             _window.Clear();
             return;
         }
 
-        _window.Enqueue((parts, -rate, x));
+        _window.Enqueue((parts, total, x));
         if (_window.Count > WindowSize) _window.Dequeue();
         if (_window.Count < WindowSize) return;
 
@@ -200,7 +216,8 @@ internal sealed class PowerEstimator
         foreach (var w in _window)
             for (int i = 0; i < avgX.Length; i++) avgX[i] += w.X[i] / _window.Count;
 
-        double residual = Math.Clamp(avgDrain - avgParts, 2, _model.WithCpu ? 200 : 80);
+        // Desktops' "rest of the PC" can be well over 100 W, hence the generous upper limit.
+        double residual = Math.Clamp(avgDrain - avgParts, 2, _model.WithCpu ? 400 : 300);
         _model.Add(avgX, residual);
         _settings.PlatformW = _model.Predict(avgX);
         _settings.CalibrationSamples++;

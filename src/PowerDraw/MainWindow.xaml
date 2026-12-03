@@ -228,7 +228,7 @@
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{x:Bind Label}" FontSize="12.5" Foreground="{StaticResource VoltDimBrush}"
+                                                <TextBlock Text="{x:Bind Label, Mode=OneWay}" FontSize="12.5" Foreground="{StaticResource VoltDimBrush}"
                                                            TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Grid.Column="1" Text="{x:Bind Value, Mode=OneWay}" FontSize="12.5"
                                                            FontFamily="{StaticResource VoltMono}" Foreground="{StaticResource VoltTextBrush}"

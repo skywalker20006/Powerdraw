@@ -20,7 +20,9 @@ internal sealed record SensorStatus(
     bool HasScreen,
     string Maker,
     /// <summary>Set when POWERDRAW_SIMULATE hides sensors for testing (e.g. "nocpu,nogpu,nofans").</summary>
-    string? Simulated);
+    string? Simulated,
+    /// <summary>The smart power supply found (e.g. "Corsair HX850i"), or null.</summary>
+    string? PsuModel = null);
 
 internal sealed record DisplayAdapter(string Name, string VendorId, string DeviceId, string? DriverVersion)
 {

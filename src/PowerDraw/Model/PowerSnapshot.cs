@@ -62,6 +62,27 @@ public sealed record FanReading(IReadOnlyList<(string Name, int Rpm)> Fans, doub
 /// </summary>
 public sealed record PortsReading(IReadOnlyList<string> Devices, double Watts, PortsSource Source, IReadOnlyList<string> Phones);
 
+/// <summary>One output rail of a smart power supply (e.g. +12V), as the PSU itself measures it.</summary>
+public sealed record PsuRail(string Name, double? Volts, double? Amps, double? Watts);
+
+/// <summary>
+/// A "smart" desktop power supply that reports its own readings over USB (Corsair HXi/RMi, NZXT E-series).
+/// Output power is measured by the PSU. Power drawn from the wall isn't reported by these PSUs, so
+/// <see cref="InputW"/> is estimated from the maker's published efficiency curve (null if there isn't one).
+/// </summary>
+public sealed record PsuReading(
+    string Model,
+    double? OutputW,
+    double? InputW,
+    double? InputVolts,
+    double? TemperatureC,
+    double? FanRpm,
+    IReadOnlyList<PsuRail> Rails,
+    double? RatingW)
+{
+    public double? Efficiency => OutputW is { } o && InputW is { } i && i > 0 ? Math.Clamp(o / i, 0, 1) : null;
+}
+
 public enum PortsSource
 {
     /// <summary>On battery, measured as the rise in drain above a steady "without the device" baseline.</summary>
@@ -98,7 +119,9 @@ public sealed record PowerSnapshot(
     /// <summary>Platform power not attributed to the screen or fans (SSD, RAM, Wi-Fi, losses…).</summary>
     double OtherW,
     /// <summary>Null when no external USB device is connected.</summary>
-    PortsReading? Ports)
+    PortsReading? Ports,
+    /// <summary>A smart desktop power supply, or null.</summary>
+    PsuReading? Psu = null)
 {
     public double ChargerHeadroomW => OnAc ? Math.Max(0, ChargerRatingW - ChargerW) : 0;
 }
