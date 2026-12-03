@@ -26,7 +26,7 @@
     <!-- The UI is English-only; don't ship translated framework resources for ~100 languages. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <Product>PowerDraw</Product>
     <Description>Live power-flow monitor for Windows laptops.</Description>
     <ApplicationIcon Condition="Exists('Assets\PowerDraw.ico')">Assets\PowerDraw.ico</ApplicationIcon>
