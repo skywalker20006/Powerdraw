@@ -40,6 +40,88 @@ public sealed partial class HelpPanel : UserControl
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
 
+    // ------------------------------------------------------------------ on this laptop
+
+    private enum Support { Measured, Estimated, Missing }
+
+    /// <summary>Fills "On this laptop": which readings this machine supports, and how.</summary>
+    internal void ShowLaptop(Sensors.SensorStatus? st, bool cpuEstimateConfident)
+    {
+        LaptopGrid.Children.Clear();
+        LaptopGrid.RowDefinitions.Clear();
+        LaptopGrid.ColumnDefinitions.Clear();
+        LaptopGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+        LaptopGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(124) });
+        LaptopGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        if (st is null)
+        {
+            LaptopName.Text = "Still starting up: open this page again in a few seconds.";
+            return;
+        }
+        LaptopName.Text = (st.Maker.Length > 0 ? st.Maker + " · " : "") + st.CpuName
+            + (st.NvidiaGpu is { } gpu ? " · " + gpu : "")
+            + (st.Simulated is { } sim ? $"  (testing mode: {sim})" : "");
+
+        AddLaptopRow("CPU power",
+            st.CpuPowerReported ? Support.Measured : st.CpuLoadReported ? Support.Estimated : Support.Missing,
+            st.CpuPowerReported ? "Reported by the CPU itself (Windows Energy Meter counters)."
+            : st.CpuLoadReported ? "This CPU doesn't report its power, so PowerDraw estimates it from CPU load and clock speed, learned on battery"
+                + (cpuEstimateConfident ? "." : ". Still learning: use the laptop on battery for a while, with the CPU both busy and idle.")
+            : "This CPU reports neither its power nor its load.");
+
+        var others = st.DisplayAdapters.Where(a => a.Vendor != "NVIDIA").Select(a => a.Name).ToList();
+        AddLaptopRow("GPU power", st.NvidiaGpu is not null ? Support.Measured : Support.Missing,
+            st.NvidiaGpu is { } nv ? $"{nv}, through NVIDIA's driver."
+            : "Only NVIDIA graphics cards are supported so far." + (others.Count > 0 ? " Found: " + string.Join(", ", others) + "." : "")
+                + " Built-in graphics are counted in the CPU's power.");
+
+        AddLaptopRow("Battery", st.HasBattery ? Support.Measured : Support.Missing,
+            st.HasBattery ? "Charge, discharge, health and voltage from Windows." : "No battery found, so totals can't be measured.");
+        AddLaptopRow("Screen", st.HasScreen ? Support.Estimated : Support.Missing,
+            st.HasScreen ? "Brightness and refresh rate are read; watts are learned." : "No built-in display with brightness control.");
+        AddLaptopRow("Fans", st.FanCount > 0 ? Support.Estimated : Support.Missing,
+            st.FanCount > 0 ? $"{st.FanCount} fan speed(s) read from ASUS's interface; watts are learned."
+            : "Fan speeds are only read on ASUS laptops so far. Fan power still counts, under PLATFORM.");
+        AddLaptopRow("Charger", Support.Estimated, "Windows can't read charger watts; worked out on AC.");
+    }
+
+    private void AddLaptopRow(string name, Support support, string detail)
+    {
+        int row = LaptopGrid.RowDefinitions.Count;
+        LaptopGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var (label, color) = support switch
+        {
+            Support.Measured => ("MEASURED", Measured),
+            Support.Estimated => ("ESTIMATED", Estimated),
+            _ => ("NOT AVAILABLE", Palette.Dim),
+        };
+        var title = new TextBlock { Text = name, FontSize = 13, Foreground = new SolidColorBrush(Palette.Text), VerticalAlignment = VerticalAlignment.Center };
+        var chip = new Border
+        {
+            CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 2, 10, 3),
+            BorderBrush = new SolidColorBrush(color), Background = new SolidColorBrush(color.WithAlpha(0.12f)),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = label, FontFamily = VoltFont, FontSize = 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = 140,
+                Foreground = new SolidColorBrush(color),
+            },
+        };
+        var text = new TextBlock
+        {
+            Text = detail, FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xA9, 0xBE, 0xD6)),
+            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+        };
+        foreach (var (e, col) in new (FrameworkElement, int)[] { (title, 0), (chip, 1), (text, 2) })
+        {
+            Grid.SetRow(e, row);
+            Grid.SetColumn(e, col);
+            LaptopGrid.Children.Add(e);
+        }
+    }
+
     // ------------------------------------------------------------------ legend
 
     private void BuildLegend()

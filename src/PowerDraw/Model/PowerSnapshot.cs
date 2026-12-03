@@ -22,7 +22,11 @@ public sealed record CpuReading(
     double? GraphicsW,
     double? DramW,
     double? UtilizationPct,
-    double? EffectiveMHz);
+    double? EffectiveMHz,
+    /// <summary>True when <see cref="PackageW"/> is PowerDraw's learned estimate (the CPU doesn't report its power).</summary>
+    bool PowerEstimated = false,
+    /// <summary>The estimate has learned enough on battery to be trusted (otherwise it's still "learning").</summary>
+    bool EstimateConfident = false);
 
 public sealed record GpuReading(
     string Name,

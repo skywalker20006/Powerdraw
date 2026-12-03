@@ -2,6 +2,20 @@
 
 Each release's notes on GitHub come from its section below.
 
+## v0.3.0 (2026-12-03)
+
+### ✨ New
+
+- **🖥️ About my device.** Settings now shows your PC at a glance: device name and model, Windows version, processor (cores and threads), graphics (with video memory), RAM (size, type and speed), storage (drive, size and type) and battery (capacity and health).
+- **🧾 Hardware report.** **Settings → Hardware report** saves a short list of what your laptop can and can't measure: graphics adapters, power counters, fan interfaces and current readings. Nothing personal is included. Testers can send it so PowerDraw can support more laptops.
+- **💻 "On this laptop" on the help page.** The **?** page now shows which readings your laptop measures, which are estimated, and which aren't available, and why.
+- **🧠 CPU power estimate.** On laptops whose CPU doesn't report its power (many AMD ones), PowerDraw now learns it on battery from CPU load and clock speed, and marks it **est.** This also makes the charger estimate on AC much more accurate on those laptops, since it no longer leaves the CPU out.
+
+### 🛠️ Improved
+
+- **Bigger Settings panel**, in three columns (display & sensors, about my device, reports & recordings), so it no longer needs scrolling.
+- Missing readings now say so ("Not reported", "—") instead of showing a misleading 0 W.
+
 ## v0.2.0 (2026-12-03)
 
 ### ✨ New

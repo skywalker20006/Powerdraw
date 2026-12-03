@@ -29,6 +29,10 @@ public sealed class AppSettings
     public double[]? ModelT { get; set; }
     public double? ModelPriorBase { get; set; }
 
+    /// <summary>Training data of the model "with CPU", used when the CPU doesn't report its power (see <see cref="PlatformModel"/>).</summary>
+    public double[]? CpuModelS { get; set; }
+    public double[]? CpuModelT { get; set; }
+
     /// <summary>Typical watts each external USB device (by Windows container ID) was seen drawing on battery.</summary>
     public Dictionary<string, double> PortLearnedW { get; set; } = new();
 

@@ -18,7 +18,7 @@ internal sealed class PowerEstimator
     private static readonly TimeSpan MaxIdle = TimeSpan.FromSeconds(60);
 
     private readonly AppSettings _settings;
-    private readonly PlatformModel _model = new();
+    private PlatformModel _model = new();
     private readonly PortsEstimator _ports;
 
     // CPU+GPU watts smoothed to roughly match how slowly the battery's reported rate responds (~6 s).
@@ -42,20 +42,46 @@ internal sealed class PowerEstimator
         _ports = new PortsEstimator(settings, () => _dirty = true);
     }
 
+    /// <summary>True when the CPU doesn't report its power and PowerDraw estimates it (see <see cref="PlatformModel"/>).</summary>
+    public bool EstimatingCpu => _model.WithCpu;
+
+    public bool CpuEstimateConfident => _model.CpuConfident;
+
+    /// <summary>
+    /// Called once the sensors are up: a CPU without power counters switches to the model "with CPU".
+    /// Decided per machine rather than per reading, so a one-off bad reading can't flip models.
+    /// </summary>
+    public void SetCpuPowerReported(bool reported)
+    {
+        if (reported != _model.WithCpu) return;
+        _window.Clear();
+        _model = new PlatformModel(withCpu: !reported);
+        _model.Load(_settings);
+    }
+
     public PowerSnapshot Build(DateTime now, bool onAc, bool? adequate, CpuReading? cpu, GpuReading? gpu,
         BatteryReading? battery, ScreenRaw? screen, FanRaw? fans, IReadOnlyList<PortDevice> portDevices, bool userActive)
     {
-        double cpuW = cpu?.PackageW ?? 0;
+        var x = _model.FeaturesFor(screen?.BrightnessPct, screen?.RefreshHz, fans?.Fans, cpu?.UtilizationPct, cpu?.EffectiveMHz);
+        bool gpuKnown = gpu is null || !gpu.Awake || gpu.PowerW is not null;
         double gpuW = gpu is { Awake: true } ? gpu.PowerW ?? 0 : 0;
+
+        // Without CPU power counters, fill in the learned estimate (only possible when the CPU's load is known).
+        if (_model.WithCpu && cpu is { UtilizationPct: not null })
+            cpu = cpu with { PackageW = _model.PredictCpu(x), CoresW = null, GraphicsW = null, DramW = null, PowerEstimated = true, EstimateConfident = _model.CpuConfident };
+
+        double cpuW = cpu?.PackageW ?? 0;
         double parts = cpuW + gpuW;
-        bool partsKnown = cpu?.PackageW is not null && (gpu is null || !gpu.Awake || gpu.PowerW is not null);
+        bool partsKnown = cpu?.PackageW is not null && gpuKnown;
+
+        // What the model learns from: platform = drain − CPU − GPU normally; drain − GPU when it's also learning the CPU.
+        double trainParts = _model.WithCpu ? gpuW : parts;
+        bool trainKnown = _model.WithCpu ? cpu?.UtilizationPct is not null && gpuKnown : partsKnown;
 
         bool hasBattery = battery is not null;
         double rate = battery?.RateW ?? 0; // + into battery, − out of battery
         bool anyPorts = portDevices.Count > 0;
         _partsLagged = double.IsNaN(_partsLagged) ? parts : _partsLagged + PartsLagAlpha * (parts - _partsLagged);
-
-        var x = PlatformModel.FeaturesFor(screen?.BrightnessPct, screen?.RefreshHz, fans?.Fans);
 
         // "Steady" = on battery for a while and the drain not swinging around. Right after unplugging, Windows
         // dims the screen, drops the refresh rate and throttles the CPU, and the battery's reading lags behind,
@@ -79,7 +105,7 @@ internal sealed class PowerEstimator
         string screenKey = screen is null ? "" :
             $"{Math.Round(screen.BrightnessPct / 10)}|{PlatformModel.IsHighRefresh(screen.RefreshHz)}";
         // While a USB device is plugged in, the leftover drain includes its charging, so don't learn from it.
-        Calibrate(onAc, hasBattery, rate, parts, partsKnown, x, userActive && !anyPorts);
+        Calibrate(onAc, hasBattery, rate, trainParts, trainKnown, x, userActive && !anyPorts);
 
         PowerMode mode;
         if (!onAc) mode = PowerMode.Battery;
@@ -170,11 +196,11 @@ internal sealed class PowerEstimator
         // Battery rate is averaged by the firmware, so compare averages over the same window.
         double avgParts = _window.Average(w => w.Parts);
         double avgDrain = _window.Average(w => w.Drain);
-        var avgX = new double[PlatformModel.Features];
+        var avgX = new double[_model.Features];
         foreach (var w in _window)
             for (int i = 0; i < avgX.Length; i++) avgX[i] += w.X[i] / _window.Count;
 
-        double residual = Math.Clamp(avgDrain - avgParts, 2, 80);
+        double residual = Math.Clamp(avgDrain - avgParts, 2, _model.WithCpu ? 200 : 80);
         _model.Add(avgX, residual);
         _settings.PlatformW = _model.Predict(avgX);
         _settings.CalibrationSamples++;

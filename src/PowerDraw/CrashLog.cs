@@ -163,7 +163,7 @@ internal static class CrashLog
         }
     }
 
-    private static string WindowsVersion()
+    internal static string WindowsVersion()
     {
         const string key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
         string display = ReadHklm(key, "DisplayVersion");
@@ -179,7 +179,7 @@ internal static class CrashLog
         $"{ReadHklm("HARDWARE\\DESCRIPTION\\System\\BIOS", "SystemManufacturer")} {ReadHklm("HARDWARE\\DESCRIPTION\\System\\BIOS", "SystemProductName")}".Trim();
 
     /// <summary>Reads one value from HKEY_LOCAL_MACHINE (read-only), or "" if it isn't there.</summary>
-    private static string ReadHklm(string path, string name)
+    internal static string ReadHklm(string path, string name)
     {
         try
         {

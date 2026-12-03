@@ -67,44 +67,109 @@
                 <FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
                 <Button.Flyout>
                     <Flyout x:Name="SettingsFlyout" Placement="BottomEdgeAlignedRight" Opening="SettingsFlyout_Opening">
-                        <StackPanel Width="300" Spacing="14">
-                            <TextBlock Text="SETTINGS" FontFamily="{StaticResource VoltFont}" FontWeight="SemiBold" CharacterSpacing="200"
-                                       Foreground="{StaticResource VoltCyanBrush}" />
-                            <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="500"
-                                       SmallChange="5" LargeChange="20" SpinButtonPlacementMode="Compact"
-                                       ValueChanged="ChargerRatingBox_ValueChanged" />
-                            <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping NVIDIA GPU"
-                                          OnContent="On (saves battery)" OffContent="Off (always sample)"
-                                          Toggled="DontWakeGpuToggle_Toggled" />
-                            <StackPanel Spacing="2">
-                                <TextBlock Text="Show in diagram" FontSize="13" />
-                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}"
-                                           Text="Hiding a circle only removes it from the diagram. Its watts still count towards the totals." />
-                                <CheckBox x:Name="ShowScreenBox" Content="Screen (estimate)" Click="ShowCircle_Click" />
-                                <CheckBox x:Name="ShowFansBox" Content="Fans (estimate)" Click="ShowCircle_Click" />
-                                <CheckBox x:Name="ShowUsbPortsBox" Content="USB ports (estimate)" Click="ShowCircle_Click"
-                                          ToolTipService.ToolTip="Windows can't measure power going out of the USB ports, so this is worked out from the extra battery drain when a device is plugged in." />
+                        <Flyout.FlyoutPresenterStyle>
+                            <Style TargetType="FlyoutPresenter">
+                                <Setter Property="MaxWidth" Value="1100" />
+                                <Setter Property="MaxHeight" Value="1000" />
+                                <Setter Property="Padding" Value="24,18,24,20" />
+                            </Style>
+                        </Flyout.FlyoutPresenterStyle>
+                        <Grid Width="900" ColumnSpacing="32" RowSpacing="14">
+                            <Grid.Resources>
+                                <Style x:Key="SettingsColumnTitle" TargetType="TextBlock">
+                                    <Setter Property="FontFamily" Value="{StaticResource VoltFont}" />
+                                    <Setter Property="FontSize" Value="12" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter Property="CharacterSpacing" Value="200" />
+                                    <Setter Property="Foreground" Value="{StaticResource VoltDimBrush}" />
+                                    <Setter Property="Margin" Value="0,0,0,2" />
+                                </Style>
+                                <Style x:Key="SettingTitle" TargetType="TextBlock">
+                                    <Setter Property="FontSize" Value="14" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </Style>
+                                <Style x:Key="SettingHint" TargetType="TextBlock">
+                                    <Setter Property="FontSize" Value="12" />
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                    <Setter Property="Foreground" Value="{StaticResource VoltDimBrush}" />
+                                </Style>
+                            </Grid.Resources>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Header -->
+                            <Grid Grid.ColumnSpan="3">
+                                <TextBlock Text="SETTINGS" FontFamily="{StaticResource VoltFont}" FontSize="16" FontWeight="SemiBold"
+                                           CharacterSpacing="260" Foreground="{StaticResource VoltCyanBrush}" />
+                                <TextBlock x:Name="AboutText" FontSize="11.5" Foreground="{StaticResource VoltDimBrush}"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <!-- Column 1: display and sensors -->
+                            <StackPanel Grid.Row="1" Spacing="16">
+                                <TextBlock Text="DISPLAY &amp; SENSORS" Style="{StaticResource SettingsColumnTitle}" />
+                                <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="500"
+                                           SmallChange="5" LargeChange="20" SpinButtonPlacementMode="Inline"
+                                           ValueChanged="ChargerRatingBox_ValueChanged" />
+                                <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping NVIDIA GPU"
+                                              OnContent="On (saves battery)" OffContent="Off (always sample)"
+                                              Toggled="DontWakeGpuToggle_Toggled" />
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="Show in diagram" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Style="{StaticResource SettingHint}"
+                                               Text="Hiding a circle only removes it from the diagram. Its watts still count towards the totals." />
+                                    <CheckBox x:Name="ShowScreenBox" Content="Screen (estimate)" Click="ShowCircle_Click" />
+                                    <CheckBox x:Name="ShowFansBox" Content="Fans (estimate)" Click="ShowCircle_Click" />
+                                    <CheckBox x:Name="ShowUsbPortsBox" Content="USB ports (estimate)" Click="ShowCircle_Click"
+                                              ToolTipService.ToolTip="Windows can't measure power going out of the USB ports, so this is worked out from the extra battery drain when a device is plugged in." />
+                                </StackPanel>
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Platform calibration" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Style="{StaticResource SettingHint}"
+                                               Text="On AC, charger output is estimated as CPU + GPU + platform. The platform figure (screen, SSD, RAM, fans…) is learned automatically whenever you run on battery." />
+                                    <Button Content="Reset calibration" Click="ResetCalibration_Click" />
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="Platform calibration" FontSize="13" />
-                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}"
-                                           Text="On AC, charger output is estimated as CPU + GPU + platform. The platform figure (screen, SSD, RAM, fans…) is learned automatically whenever you run on battery." />
-                                <Button Content="Reset calibration" Click="ResetCalibration_Click" />
+
+                            <!-- Column 2: about my device -->
+                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="12">
+                                <TextBlock Text="ABOUT MY DEVICE" Style="{StaticResource SettingsColumnTitle}" />
+                                <TextBlock x:Name="DeviceLoadingText" Text="Checking your device…" Style="{StaticResource SettingHint}" />
+                                <StackPanel x:Name="DevicePanel" Spacing="12" />
                             </StackPanel>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Recordings" FontSize="13" />
-                                <TextBlock x:Name="RecordingsText" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}" />
-                                <StackPanel x:Name="RecordingsList" />
-                                <Button Content="Open recordings folder" Click="OpenRecordingsFolder_Click" Margin="0,4,0,0" />
+
+                            <!-- Column 3: reports and recordings -->
+                            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="18">
+                                <TextBlock Text="REPORTS &amp; RECORDINGS" Style="{StaticResource SettingsColumnTitle}" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Recordings" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock x:Name="RecordingsText" Style="{StaticResource SettingHint}" />
+                                    <StackPanel x:Name="RecordingsList" />
+                                    <Button Content="Open recordings folder" Click="OpenRecordingsFolder_Click" Margin="0,4,0,0" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Hardware report" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Style="{StaticResource SettingHint}"
+                                               Text="Testing PowerDraw for the developer? This saves a list of what your laptop can and can't measure, to send to them. Nothing personal is included." />
+                                    <Button x:Name="HardwareReportButton" Content="Create hardware report" Click="HardwareReport_Click" Margin="0,4,0,0" />
+                                    <TextBlock x:Name="HardwareReportText" TextWrapping="Wrap" FontSize="12" Visibility="Collapsed"
+                                               Foreground="{StaticResource VoltCyanBrush}" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Crash reports" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock x:Name="CrashReportsText" Style="{StaticResource SettingHint}" />
+                                    <StackPanel x:Name="CrashReportsList" />
+                                    <Button Content="Open crash reports folder" Click="OpenCrashFolder_Click" Margin="0,4,0,0" />
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Crash reports" FontSize="13" />
-                                <TextBlock x:Name="CrashReportsText" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource VoltDimBrush}" />
-                                <StackPanel x:Name="CrashReportsList" />
-                                <Button Content="Open crash reports folder" Click="OpenCrashFolder_Click" Margin="0,4,0,0" />
-                            </StackPanel>
-                            <TextBlock x:Name="AboutText" FontSize="11" Foreground="{StaticResource VoltDimBrush}" Margin="0,4,0,0" />
-                        </StackPanel>
+                        </Grid>
                     </Flyout>
                 </Button.Flyout>
             </Button>

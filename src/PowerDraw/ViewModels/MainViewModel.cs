@@ -71,13 +71,15 @@ public sealed class MainViewModel
         if (c is not null)
         {
             Cpu.Subtitle = c.Name;
-            Cpu["Package power"] = W(c.PackageW);
+            Cpu["Package power"] = c.PackageW is null ? "Not reported"
+                : c.PowerEstimated ? W(c.PackageW) + (c.EstimateConfident ? "  est." : "  learning") : W(c.PackageW);
             Cpu["Cores"] = W(c.CoresW);
             Cpu["Integrated graphics"] = W(c.GraphicsW);
-            Cpu["Uncore / other"] = c.PackageW is { } p ? W(Math.Max(0, p - (c.CoresW ?? 0) - (c.GraphicsW ?? 0))) : "—";
+            Cpu["Uncore / other"] = c.PackageW is { } p && !c.PowerEstimated ? W(Math.Max(0, p - (c.CoresW ?? 0) - (c.GraphicsW ?? 0))) : "—";
             Cpu["Utilization"] = Pct(c.UtilizationPct);
             Cpu["Effective clock"] = c.EffectiveMHz is { } mhz ? (mhz / 1000).ToString("0.00", Inv) + " GHz" : "—";
-            if (c.PackageW is null) Cpu.Subtitle = c.Name + " · power counters not available";
+            if (c.PowerEstimated) Cpu.Subtitle = c.Name + " · power estimated (this CPU doesn't report it)";
+            else if (c.PackageW is null) Cpu.Subtitle = c.Name + " · this CPU doesn't report its power";
         }
 
         // GPU

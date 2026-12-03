@@ -31,6 +31,8 @@ internal sealed class AsusFanSensor : IDisposable
 
     public bool Available => _fans.Count > 0;
 
+    public int Count => _fans.Count;
+
     public AsusFanSensor()
     {
         var handle = CreateFileW(@"\\.\ATKACPI", 0xC0000000, 3, IntPtr.Zero, 3, 0x80, IntPtr.Zero);

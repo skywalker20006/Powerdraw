@@ -11,10 +11,21 @@ namespace PowerDraw.Model;
 /// It's trained only on battery, where platform = battery drain − CPU − GPU is measured. Fitting uses
 /// ridge regression towards sensible priors, so with little variety in the data (e.g. brightness never changes)
 /// the estimate stays close to typical laptop figures instead of going wild. Old data slowly fades out.
+///
+/// On laptops whose CPU doesn't report its power (many AMD ones), the CPU can't be subtracted, so the model is
+/// built "with CPU": it learns battery drain − GPU, with two extra inputs, CPU load and load × (clock / 4 GHz)²
+/// (CPU power rises with activity, clock speed and the voltage that comes with it). Those two terms are then the
+/// CPU estimate. The CPU's idle draw can't be told apart from the platform's base, so a typical
+/// <see cref="CpuIdleW"/> is moved from one to the other: the total is unchanged, but an idle CPU doesn't read ~0 W.
 /// </summary>
 internal sealed class PlatformModel
 {
-    public const int Features = 4;
+    /// <summary>Inputs of the platform part: 1, brightness, fan load, high refresh.</summary>
+    public const int PlatformFeatures = 4;
+
+    /// <summary>4, or 6 for a model "with CPU".</summary>
+    public int Features { get; }
+    public bool WithCpu { get; }
 
     /// <summary>Panel electronics drawn even at minimum backlight. Not separable from the base, so fixed.</summary>
     public const double ScreenFloorW = 0.6;
@@ -24,16 +35,38 @@ internal sealed class PlatformModel
     private static readonly double[] PriorMean = [12, 4.0, 1.2, 1.0];
     private static readonly double[] PriorWeight = [0.5, 30, 30, 30];
 
+    // CPU terms ("with CPU" only): ~35 W at full load and 4 GHz, typical of a gaming laptop's H-series CPU.
+    // Weaker priors than the platform's, since CPUs vary a lot more than screens.
+    private static readonly double[] CpuPriorMean = [10, 25];
+
+    /// <summary>Typical laptop CPU idle draw, shown as part of the CPU estimate rather than the platform.</summary>
+    public const double CpuIdleW = 2.0;
+    private static readonly double[] CpuPriorWeight = [8, 8];
+
     private const double SampleWeight = 0.1;   // consecutive seconds are highly correlated
     private const double Forget = 0.9998;      // data half-life ≈ 1 hour of time on battery
 
-    private readonly double[] _s = new double[Features * Features];
-    private readonly double[] _t = new double[Features];
+    private readonly double[] _s;
+    private readonly double[] _t;
+    private readonly double[] _priorMean, _priorWeight;
     private double _priorBase = PriorMean[0];
 
-    public double[] Theta { get; } = (double[])PriorMean.Clone();
+    public double[] Theta { get; }
 
-    public static double[] FeaturesFor(double? brightnessPct, double? refreshHz, IReadOnlyList<(string Name, int Rpm)>? fans)
+    public PlatformModel(bool withCpu = false)
+    {
+        WithCpu = withCpu;
+        Features = withCpu ? PlatformFeatures + 2 : PlatformFeatures;
+        _s = new double[Features * Features];
+        _t = new double[Features];
+        _priorMean = withCpu ? [.. PriorMean, .. CpuPriorMean] : (double[])PriorMean.Clone();
+        _priorWeight = withCpu ? [.. PriorWeight, .. CpuPriorWeight] : (double[])PriorWeight.Clone();
+        Theta = (double[])_priorMean.Clone();
+    }
+
+    /// <summary>The model's inputs. CPU load (0–100 %) and clock are only used by a model "with CPU".</summary>
+    public double[] FeaturesFor(double? brightnessPct, double? refreshHz, IReadOnlyList<(string Name, int Rpm)>? fans,
+        double? cpuLoadPct = null, double? cpuMHz = null)
     {
         double b = brightnessPct is { } pct ? pct / 100.0 : 0;
         double load = 0;
@@ -43,17 +76,28 @@ internal sealed class PlatformModel
                 double k = rpm / 1000.0;
                 load += k * k * k;
             }
-        return [1, b, load / 100.0, IsHighRefresh(refreshHz) ? 1 : 0];
+        if (!WithCpu) return [1, b, load / 100.0, IsHighRefresh(refreshHz) ? 1 : 0];
+
+        double u = Math.Clamp((cpuLoadPct ?? 0) / 100.0, 0, 1);
+        double f = Math.Clamp((cpuMHz ?? 0) / 4000.0, 0, 1.6);
+        return [1, b, load / 100.0, IsHighRefresh(refreshHz) ? 1 : 0, u, u * f * f];
     }
 
     public static bool IsHighRefresh(double? hz) => hz is > 75;
 
+    /// <summary>Platform watts (without the CPU's share, for a model "with CPU").</summary>
     public double Predict(double[] x)
     {
         double sum = 0;
-        for (int i = 0; i < Features; i++) sum += Theta[i] * x[i];
-        return sum;
+        for (int i = 0; i < PlatformFeatures; i++) sum += Theta[i] * x[i];
+        return WithCpu ? Math.Max(0, sum - CpuIdleW) : sum;
     }
+
+    /// <summary>Estimated CPU watts: a typical idle draw plus the learned load-dependent part (model "with CPU" only).</summary>
+    public double PredictCpu(double[] x) => WithCpu ? CpuIdleW + Math.Max(0, Theta[4] * x[4] + Theta[5] * x[5]) : 0;
+
+    /// <summary>The CPU estimate has seen enough on battery, with the CPU both busy and idle, to be trusted.</summary>
+    public bool CpuConfident => WithCpu && DataWeight > 30 && Spread(4) > 0.1;
 
     public double ScreenW(double brightnessPct, double? refreshHz) =>
         ScreenFloorW + Theta[1] * brightnessPct / 100.0 + (IsHighRefresh(refreshHz) ? Theta[3] : 0);
@@ -91,7 +135,20 @@ internal sealed class PlatformModel
     {
         Array.Clear(_s);
         Array.Clear(_t);
-        if (settings.ModelS is { Length: Features * Features } s && settings.ModelT is { Length: Features } t)
+        if (WithCpu)
+        {
+            // Kept apart from the normal model's data: the two learn different things.
+            if (settings.CpuModelS is { } cs && cs.Length == _s.Length && settings.CpuModelT is { } ct && ct.Length == _t.Length)
+            {
+                cs.CopyTo(_s, 0);
+                ct.CopyTo(_t, 0);
+            }
+            _priorBase = PriorMean[0];
+            Solve();
+            return;
+        }
+
+        if (settings.ModelS is { } s && s.Length == _s.Length && settings.ModelT is { } t && t.Length == _t.Length)
         {
             s.CopyTo(_s, 0);
             t.CopyTo(_t, 0);
@@ -115,6 +172,12 @@ internal sealed class PlatformModel
 
     public void Save(AppSettings settings)
     {
+        if (WithCpu)
+        {
+            settings.CpuModelS = (double[])_s.Clone();
+            settings.CpuModelT = (double[])_t.Clone();
+            return;
+        }
         settings.ModelS = (double[])_s.Clone();
         settings.ModelT = (double[])_t.Clone();
         settings.ModelPriorBase = _priorBase;
@@ -122,6 +185,8 @@ internal sealed class PlatformModel
 
     public void Reset(AppSettings settings)
     {
+        settings.CpuModelS = null;
+        settings.CpuModelT = null;
         settings.ModelS = null;
         settings.ModelT = null;
         settings.ModelPriorBase = null;
@@ -135,23 +200,27 @@ internal sealed class PlatformModel
         var b = new double[Features];
         for (int i = 0; i < Features; i++)
         {
-            double mu = i == 0 ? _priorBase : PriorMean[i];
-            b[i] = _t[i] + PriorWeight[i] * mu;
+            double mu = i == 0 ? _priorBase : _priorMean[i];
+            b[i] = _t[i] + _priorWeight[i] * mu;
             for (int j = 0; j < Features; j++)
-                a[i * Features + j] = _s[i * Features + j] + (i == j ? PriorWeight[i] : 0);
+                a[i * Features + j] = _s[i * Features + j] + (i == j ? _priorWeight[i] : 0);
         }
 
-        if (!SolveLinear(a, b)) return;
+        if (!SolveLinear(a, b, Features)) return;
         Theta[0] = Math.Clamp(b[0], 1, 80);
         Theta[1] = Math.Clamp(b[1], 0, 20);
         Theta[2] = Math.Clamp(b[2], 0, 10);
         Theta[3] = Math.Clamp(b[3], 0, 5);
+        if (WithCpu)
+        {
+            Theta[4] = Math.Clamp(b[4], 0, 80);
+            Theta[5] = Math.Clamp(b[5], 0, 150);
+        }
     }
 
     /// <summary>Gaussian elimination with partial pivoting; solution is left in <paramref name="b"/>.</summary>
-    private static bool SolveLinear(double[] a, double[] b)
+    private static bool SolveLinear(double[] a, double[] b, int n)
     {
-        const int n = Features;
         for (int col = 0; col < n; col++)
         {
             int pivot = col;

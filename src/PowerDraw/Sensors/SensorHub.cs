@@ -22,6 +22,16 @@ internal sealed class SensorHub : IDisposable
 
     public PowerSnapshot? Latest { get; private set; }
 
+    /// <summary>What was found on this laptop. Null until the sensors have started and taken a first reading.</summary>
+    public SensorStatus? Status { get; private set; }
+
+    /// <summary>The CPU estimate has learned enough on battery to be trusted (only meaningful while estimating).</summary>
+    public bool CpuEstimateConfident { get { lock (_gate) return _estimator.CpuEstimateConfident; } }
+
+    // For testing on hardware that has these sensors: POWERDRAW_SIMULATE=nocpu,nogpu,nofans hides them.
+    private static readonly string? Simulate = Environment.GetEnvironmentVariable("POWERDRAW_SIMULATE")?.ToLowerInvariant();
+    private static bool Hide(string what) => Simulate?.Contains(what) == true;
+
     public SensorHub(AppSettings settings)
     {
         _settings = settings;
@@ -38,6 +48,10 @@ internal sealed class SensorHub : IDisposable
             _screen = new ScreenSensor();
             _fans = new AsusFanSensor();
             _ports = new UsbPortSensor();
+            bool cpuPower = _cpu.HasPower && !Hide("nocpu");
+            lock (_gate) _estimator.SetCpuPowerReported(cpuPower);
+            var adapters = HardwareInfo.DisplayAdapters();
+            bool statusSet = false;
 
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             do
@@ -47,6 +61,14 @@ internal sealed class SensorHub : IDisposable
                     PowerSnapshot snap;
                     lock (_gate) snap = Sample();
                     Latest = snap;
+                    if (!statusSet)
+                    {
+                        Status = new SensorStatus(snap.Cpu?.Name ?? "CPU", cpuPower, snap.Cpu?.UtilizationPct is not null,
+                            _gpu.Available && !Hide("nogpu") ? snap.Gpu?.Name ?? "NVIDIA GPU" : null,
+                            adapters, Hide("nofans") ? 0 : _fans.Count, snap.Battery is not null, snap.Screen is not null,
+                            CrashLog.LaptopModel(), Simulate);
+                        statusSet = true;
+                    }
                     SnapshotReady?.Invoke(snap);
                 }
                 catch (Exception ex)
@@ -67,10 +89,11 @@ internal sealed class SensorHub : IDisposable
     private PowerSnapshot Sample()
     {
         var cpu = _cpu!.Read();
-        var gpu = _gpu!.Read(_settings.DontWakeGpu);
+        if (Hide("nocpu")) cpu = cpu with { PackageW = null, CoresW = null, GraphicsW = null, DramW = null };
+        var gpu = Hide("nogpu") ? null : _gpu!.Read(_settings.DontWakeGpu);
         var (onAc, adequate, battery) = _battery!.Read();
         var screen = _screen!.Read();
-        var fans = _fans!.Read();
+        var fans = Hide("nofans") ? null : _fans!.Read();
         var ports = _ports!.Read();
         return _estimator.Build(DateTime.Now, onAc, adequate, cpu, gpu, battery, screen, fans, ports, PowerEstimator.IsUserActive());
     }

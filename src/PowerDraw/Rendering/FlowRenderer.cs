@@ -553,8 +553,11 @@ internal sealed class FlowRenderer : IDisposable
         {
             Kind = NodeKind.Cpu, Pos = new(loadX, hasGpu ? h * 0.18f : h * 0.32f), R = r, Visible = true,
             Label = "CPU", Value = _cpu.Value, Fraction = _cpu.Value / _cpuPeak,
-            Sub = s?.Cpu?.UtilizationPct is { } u ? $"{u.ToString("0", Inv)} % LOAD" : "",
+            Sub = (s?.Cpu?.UtilizationPct is { } u ? $"{u.ToString("0", Inv)} % LOAD" : "")
+                + (s?.Cpu is { PowerEstimated: true } ? " · EST" : s?.Cpu is { PackageW: null } ? " · NO WATTS" : ""),
             Color = Palette.Cpu,
+            // This CPU reports no power and its load is unknown too, so there's nothing to estimate from.
+            NoValue = s?.Cpu is { PackageW: null }, Dimmed = s?.Cpu is { PackageW: null },
         };
 
         var gs = s?.Gpu;
@@ -1144,7 +1147,7 @@ internal sealed class FlowRenderer : IDisposable
 
     private void DrawValue(CanvasDrawingSession ds, Node n, Color color, bool glowPass)
     {
-        string text = FormatW(n.Kind == NodeKind.Battery ? n.Signed : n.Value, n.Kind == NodeKind.Battery);
+        string text = n.NoValue ? "—" : FormatW(n.Kind == NodeKind.Battery ? n.Signed : n.Value, n.Kind == NodeKind.Battery);
         var fmt = n.Kind switch
         {
             NodeKind.Hub => _hubValueFmt!,
@@ -1308,6 +1311,8 @@ internal sealed class FlowRenderer : IDisposable
         public float R;
         public bool Visible;
         public bool Dimmed;
+        /// <summary>No reading at all: draw "—" instead of a number.</summary>
+        public bool NoValue;
         public string Label = "";
         public string Sub = "";
         public float Value;

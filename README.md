@@ -30,6 +30,7 @@ A live, animated power-flow monitor for Windows laptops: from the charger or bat
 - **USB ports:** notices when a phone or other USB device is drawing power from the laptop.
 - **5-minute history chart** for system, charger, CPU, GPU and battery power.
 - **Session recording:** press ⏺ in the title bar, go and play a game, then press it again for a full **session report**: energy used, average and peak draw, power over time, where the energy went, time on battery vs charger, CPU/GPU load, clocks and temperatures, plus a few fun facts. It keeps recording in the background or minimized. Every recording is also saved as a CSV (one row a second, like HWiNFO's logging), and the report can be saved as an image to share. Past recordings are listed in Settings.
+- **About my device:** Settings shows your PC at a glance: model, CPU, graphics, RAM, storage and battery health. A **hardware report** button saves what your laptop can and can't measure, for sending with feedback.
 - **Built-in explanation:** the **?** button shows exactly how every number is measured, and which ones are estimates.
 
 ## 📸 Screenshots
@@ -92,7 +93,7 @@ PowerDraw shows what your laptop can report, and any circle whose sensor isn't a
 
 | Feature | Works on |
 |---|---|
-| CPU power | Most Intel laptops; some AMD laptops |
+| CPU power | Measured on most Intel laptops; **estimated** where the CPU doesn't report it (many AMD laptops) |
 | GPU power, limits, temperature | NVIDIA GPUs |
 | Battery, charger estimate, screen, USB ports | Any Windows laptop with a battery |
 | Fan speeds (FANS circle) | ASUS laptops |
@@ -107,7 +108,7 @@ Don't want a circle? The SCREEN, FANS and USB PORTS circles can each be hidden i
 |---|---|---|---|---|
 | ASUS TUF F15 | Intel Core i7-13620H | NVIDIA RTX 4070 Laptop GPU | 240 W | Windows 11 |
 
-Everything else in the Compatibility table is what *should* work based on the Windows APIs used, not what has been tried. If you run it on another laptop, I'd love to hear how it went, good or bad.
+Everything else in the Compatibility table is what *should* work based on the Windows APIs used, not what has been tried. If you run it on another laptop, I'd love to hear how it went, good or bad. **Settings → Hardware report** saves a list of what your laptop can and can't measure (no personal details). Please send it along, as it's what tells me how to support your laptop. The **?** page also shows this under *On this laptop*.
 
 **Known limitations:**
 
@@ -116,7 +117,7 @@ Everything else in the Compatibility table is what *should* work based on the Wi
 - **USB ports watts are a rough estimate.** They come from how much the battery drain rose when a device was plugged in, so they're only really measured on battery. Charge-only gadgets such as power banks don't identify themselves to Windows and aren't shown at all.
 - **Screen and fan watts are estimates** from a model learned on battery, based on brightness and fan speed. The screen is the built-in panel only; external monitors aren't counted.
 - **GPU power is NVIDIA only.** AMD and Intel graphics show no GPU circle.
-- **CPU power depends on the Windows energy counters,** which most Intel laptops have but many AMD laptops don't. Without them, the CPU circle has no watts.
+- **CPU power comes from Windows' energy counters,** which most Intel laptops have but many AMD laptops don't. Without them, PowerDraw estimates CPU watts from CPU load and clock speed, learned while on battery, and marks them **est.** The estimate is rougher, and needs some time on battery (busy and idle) to learn.
 - **Fan speeds are ASUS only.**
 - **Not code-signed,** so SmartScreen warns on first run.
 - **English only.**

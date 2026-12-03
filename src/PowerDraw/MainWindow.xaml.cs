@@ -339,6 +339,7 @@ public sealed partial class MainWindow : Window
     private void SettingsFlyout_Opening(object? sender, object e)
     {
         FillRecordingsList();
+        _ = FillDeviceInfoAsync();
 
         var reports = CrashLog.ListReports();
         int crashes = reports.Count(CrashLog.IsCrash), errors = reports.Count - crashes;
@@ -369,9 +370,70 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // ------------------------------------------------------------------ about my device (settings)
+
+    private IReadOnlyList<HardwareInfo.DeviceItem>? _deviceItems;
+    private bool _deviceLoading;
+
+    private async Task FillDeviceInfoAsync()
+    {
+        if (_deviceItems is null)
+        {
+            if (_deviceLoading) return;
+            _deviceLoading = true;
+            try { _deviceItems = await Task.Run(HardwareInfo.DeviceSummary); }
+            catch (Exception ex) { CrashLog.Note(ex, "Reading device details"); _deviceItems = []; }
+            finally { _deviceLoading = false; }
+        }
+
+        var items = _deviceItems.ToList();
+        // The battery changes as it ages, so it comes from the latest reading rather than the cached list.
+        if (_latest?.Battery is { DesignWh: { } design } b)
+            items.Add(new HardwareInfo.DeviceItem("Battery", $"{design:0.#} Wh design capacity",
+                b.FullWh is { } full ? $"Holds {full:0.#} Wh now · {full / design * 100:0} % health" : null));
+
+        DevicePanel.Children.Clear();
+        foreach (var group in items.GroupBy(i => i.Label))
+        {
+            var panel = new StackPanel { Spacing = 1 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = group.Key.ToUpperInvariant(), FontFamily = new FontFamily("Bahnschrift"), FontSize = 11,
+                CharacterSpacing = 120, Foreground = (Brush)Application.Current.Resources["VoltDimBrush"],
+            });
+            foreach (var item in group)
+            {
+                panel.Children.Add(new TextBlock { Text = item.Value, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                if (!string.IsNullOrEmpty(item.Detail))
+                    panel.Children.Add(new TextBlock { Text = item.Detail, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["VoltDimBrush"] });
+            }
+            DevicePanel.Children.Add(panel);
+        }
+        DeviceLoadingText.Visibility = items.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (items.Count == 0) DeviceLoadingText.Text = "Couldn't read your device's details.";
+    }
+
     private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}{(word.EndsWith('h') ? "es" : "s")}";
 
     private void OpenCrashFolder_Click(object sender, RoutedEventArgs e) => CrashLog.OpenFolder();
+
+    private async void HardwareReport_Click(object sender, RoutedEventArgs e)
+    {
+        HardwareReportButton.IsEnabled = false;
+        HardwareReportText.Visibility = Visibility.Visible;
+        HardwareReportText.Text = "Checking your laptop…";
+        var (status, latest, confident) = (_hub.Status, _hub.Latest, _hub.CpuEstimateConfident);
+        // WMI and counter queries take a moment: keep them off the UI thread.
+        string? path = await Task.Run(() => HardwareReport.Save(status, latest, confident));
+        HardwareReportButton.IsEnabled = true;
+        if (path is null)
+        {
+            HardwareReportText.Text = "Couldn't save the report.";
+            return;
+        }
+        HardwareReportText.Text = "Saved. The folder is open so you can send the file.";
+        ShellOpen.ShowInFolder(path);
+    }
 
     private void ResetCalibration_Click(object sender, RoutedEventArgs e)
     {
@@ -385,7 +447,11 @@ public sealed partial class MainWindow : Window
         HelpOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         // The diagram behind is hidden anyway; stop animating it while the help is open.
         if (show) _frameTimer.Stop(); else _frameTimer.Start();
-        if (show) Help.FocusClose();
+        if (show)
+        {
+            Help.ShowLaptop(_hub.Status, _hub.CpuEstimateConfident);
+            Help.FocusClose();
+        }
     }
 
     private void Help_CloseRequested(object? sender, EventArgs e) => CloseHelp();
@@ -479,11 +545,19 @@ public sealed partial class MainWindow : Window
         RecordingsList.Children.Clear();
         foreach (var file in files.Take(5))
         {
-            int seconds;
-            try { seconds = Math.Max(0, File.ReadLines(file.FullName).Count() - 1); }
-            catch { seconds = 0; }
-            var t = TimeSpan.FromSeconds(seconds);
-            string length = t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes:00} min" : t.TotalMinutes >= 1 ? $"{t.Minutes} min" : $"{t.Seconds} s";
+            // One row a second, so the row count is the length. Shared read: works while Excel has the file open.
+            int? seconds;
+            try
+            {
+                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                int lines = 0;
+                while (reader.ReadLine() is not null) lines++;
+                seconds = Math.Max(0, lines - 1);
+            }
+            catch { seconds = null; }
+            string length = seconds is not { } secs ? "—"
+                : secs >= 3600 ? $"{secs / 3600} h {secs / 60 % 60:00} min" : secs >= 60 ? $"{secs / 60} min" : $"{secs} s";
             var link = new HyperlinkButton
             {
                 Content = $"{file.CreationTime:d MMM yyyy, HH:mm} · {length}",
