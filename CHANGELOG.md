@@ -2,6 +2,14 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### 🐞 Fixed
+
+- **"Open recordings folder" (and the other folder buttons) seemed to do nothing.** The Explorer window opened behind PowerDraw. It now comes to the front, and the Settings panel closes so it isn't in the way.
+- **The Settings panel had square corners.** It's back to Windows' rounded corners.
+- **Phones using USB tethering showed up as "RNDIS" at 1 W.** A phone sharing its internet over USB appears to Windows as a network adapter. PowerDraw now recognises it as a phone (by its maker's USB ID, e.g. Xiaomi, Samsung, Google), shows its real name (e.g. "Redmi Note 14 Pro"), and assumes a phone's typical 5 W until it has measured it on battery.
+
 ## v0.4.1 (2026-12-03)
 
 ### ✨ New

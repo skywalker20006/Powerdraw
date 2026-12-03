@@ -20,7 +20,21 @@ internal sealed record PortDevice(string Id, string Name, PortDeviceKind Kind);
 internal sealed class UsbPortSensor
 {
     private static readonly Guid LocalMachineContainer = new("00000000-0000-0000-ffff-ffffffffffff");
-    private static readonly string[] PhoneHints = ["iphone", "ipad", "apple mobile", "android", "galaxy", "pixel", "phone", "adb interface"];
+    // "rndis"/"remote ndis": a phone sharing its internet over USB (USB tethering), which shows up as a network adapter.
+    private static readonly string[] PhoneHints = ["iphone", "ipad", "apple mobile", "android", "galaxy", "pixel", "phone", "adb interface",
+        "rndis", "remote ndis", "internet sharing", "tether"];
+
+    /// <summary>
+    /// USB vendor IDs of phone makers. A phone that only shows up as a network or debug interface (e.g. "RNDIS") still
+    /// reports its maker, so it's recognised as a phone and gets at least a name like "Xiaomi phone".
+    /// Apple isn't listed: its ID is also on dongles and adapters, and iPhones are recognised by name anyway.
+    /// </summary>
+    private static readonly Dictionary<string, string> PhoneVendors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["2717"] = "Xiaomi", ["04E8"] = "Samsung", ["18D1"] = "Google", ["2A70"] = "OnePlus",
+        ["22D9"] = "OPPO", ["2D95"] = "vivo", ["12D1"] = "Huawei", ["22B8"] = "Motorola", ["0FCE"] = "Sony",
+        ["1004"] = "LG", ["19D2"] = "ZTE", ["2A45"] = "Meizu",
+    };
 
     private int _tick;
     private IReadOnlyList<PortDevice> _last = [];
@@ -38,7 +52,7 @@ internal sealed class UsbPortSensor
 
     private sealed class Group
     {
-        public readonly List<(string Class, string Service, string Name, string Product)> Nodes = new();
+        public readonly List<(string Class, string Service, string Name, string Product, string Vid)> Nodes = new();
     }
 
     private static List<PortDevice> Enumerate()
@@ -62,9 +76,12 @@ internal sealed class UsbPortSensor
                 string name = GetRegistryString(set, ref data, SPDRP_FRIENDLYNAME, buffer);
                 if (name.Length == 0) name = GetRegistryString(set, ref data, SPDRP_DEVICEDESC, buffer);
                 string product = GetStringProperty(set, ref data, DEVPKEY_Device_BusReportedDeviceDesc, buffer);
+                string hardwareIds = GetRegistryString(set, ref data, SPDRP_HARDWAREID, buffer);
+                int vidAt = hardwareIds.IndexOf("VID_", StringComparison.OrdinalIgnoreCase);
+                string vid = vidAt >= 0 && vidAt + 8 <= hardwareIds.Length ? hardwareIds.Substring(vidAt + 4, 4) : "";
 
                 if (!groups.TryGetValue(container.Value, out var g)) groups[container.Value] = g = new Group();
-                g.Nodes.Add((cls, service, name, product));
+                g.Nodes.Add((cls, service, name, product, vid));
             }
         }
         finally
@@ -82,9 +99,12 @@ internal sealed class UsbPortSensor
             if (inputOnly) continue;
 
             string all = string.Join(" ", g.Nodes.Select(n => $"{n.Class} {n.Name} {n.Product}")).ToLowerInvariant();
+            string? maker = g.Nodes.Select(n => PhoneVendors.GetValueOrDefault(n.Vid)).FirstOrDefault(m => m is not null);
+            bool storage = g.Nodes.Any(n => n.Service.Equals("USBSTOR", StringComparison.OrdinalIgnoreCase) || n.Service.Equals("UASPStor", StringComparison.OrdinalIgnoreCase));
             var kind =
                 g.Nodes.Any(n => n.Class is "WPD" or "AndroidUsbDeviceClass") || PhoneHints.Any(all.Contains) ? PortDeviceKind.Phone :
-                g.Nodes.Any(n => n.Service.Equals("USBSTOR", StringComparison.OrdinalIgnoreCase) || n.Service.Equals("UASPStor", StringComparison.OrdinalIgnoreCase)) ? PortDeviceKind.Storage :
+                storage ? PortDeviceKind.Storage :
+                maker is not null ? PortDeviceKind.Phone : // e.g. a Samsung SSD is caught by "storage" above first
                 PortDeviceKind.Other;
 
             // Best name first: the one File Explorer shows for phones and cameras (the WPD node, e.g. "Apple iPhone",
@@ -93,6 +113,7 @@ internal sealed class UsbPortSensor
             string display = g.Nodes.Where(n => n.Class == "WPD").Select(n => n.Name).FirstOrDefault(n => n.Length > 0 && !IsGeneric(n))
                 ?? g.Nodes.Select(n => n.Product).FirstOrDefault(p => p.Length > 0 && !IsGeneric(p))
                 ?? g.Nodes.Select(n => n.Name).FirstOrDefault(n => n.Length > 0 && !IsGeneric(n))
+                ?? (kind == PortDeviceKind.Phone ? (maker is not null ? maker + " phone" : "Phone") : null)
                 ?? g.Nodes.Select(n => n.Name).FirstOrDefault(n => n.Length > 0)
                 ?? "USB device";
 
@@ -106,13 +127,21 @@ internal sealed class UsbPortSensor
         name.Contains("Composite", StringComparison.OrdinalIgnoreCase) ||
         name.Contains("MTP USB Device", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("USB Input Device", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("USB Mass Storage Device", StringComparison.OrdinalIgnoreCase);
+        name.Equals("USB Mass Storage Device", StringComparison.OrdinalIgnoreCase) ||
+        // Names of a phone's internal interfaces rather than of the phone: USB tethering, debugging, serial.
+        name.Contains("NDIS", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Internet Sharing", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Ethernet", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("ADB Interface", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Gadget Serial", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("Android", StringComparison.OrdinalIgnoreCase);
 
     // ------------------------------------------------------------------ SetupAPI
 
     private const uint DIGCF_PRESENT = 0x2;
     private const uint DIGCF_ALLCLASSES = 0x4;
     private const uint SPDRP_DEVICEDESC = 0x0;
+    private const uint SPDRP_HARDWAREID = 0x1;
     private const uint SPDRP_SERVICE = 0x4;
     private const uint SPDRP_CLASS = 0x7;
     private const uint SPDRP_FRIENDLYNAME = 0xC;

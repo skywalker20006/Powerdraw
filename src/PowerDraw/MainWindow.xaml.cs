@@ -415,7 +415,11 @@ public sealed partial class MainWindow : Window
 
     private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}{(word.EndsWith('h') ? "es" : "s")}";
 
-    private void OpenCrashFolder_Click(object sender, RoutedEventArgs e) => CrashLog.OpenFolder();
+    private void OpenCrashFolder_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsFlyout.Hide(); // so it isn't left covering the Explorer window
+        CrashLog.OpenFolder();
+    }
 
     private async void HardwareReport_Click(object sender, RoutedEventArgs e)
     {
@@ -532,6 +536,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenRecordingsFolder_Click(object sender, RoutedEventArgs e)
     {
+        SettingsFlyout.Hide(); // so it isn't left covering the Explorer window
         ShellOpen.ShowFolder(Recorder.FolderPath);
     }
 

@@ -68,7 +68,9 @@
                 <Button.Flyout>
                     <Flyout x:Name="SettingsFlyout" Placement="BottomEdgeAlignedRight" Opening="SettingsFlyout_Opening">
                         <Flyout.FlyoutPresenterStyle>
-                            <Style TargetType="FlyoutPresenter">
+                            <!-- Based on the default style, so the panel keeps Windows' rounded corners and border. -->
+                            <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                                <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
                                 <Setter Property="MaxWidth" Value="1100" />
                                 <Setter Property="MaxHeight" Value="1000" />
                                 <Setter Property="Padding" Value="24,18,24,20" />

@@ -14,37 +14,24 @@ namespace PowerDraw;
 internal static class ShellOpen
 {
     /// <summary>
-    /// Opens Explorer at the file's folder with the file selected. The shell call runs on its own STA thread:
-    /// on WinUI's UI thread it can block forever waiting on Explorer. <paramref name="wait"/> is for the crash
-    /// handler, which exits the process right afterwards.
+    /// Opens Explorer at the file's folder with the file selected. Starts explorer.exe directly: a program started by
+    /// the app in front may come to the front itself, whereas asking the running Explorer to open a window
+    /// (SHOpenFolderAndSelectItems) tends to leave that window behind PowerDraw, so it looks like nothing happened.
     /// </summary>
-    public static void ShowInFolder(string path, bool wait = false)
+    public static void ShowInFolder(string path)
     {
-        var thread = new Thread(() => ShowInFolderNow(path)) { IsBackground = true, Name = "Show in folder" };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        if (wait) thread.Join(TimeSpan.FromSeconds(5));
-    }
-
-    private static void ShowInFolderNow(string path)
-    {
-        path = RealPath(path);
-        IntPtr pidl = IntPtr.Zero;
+        string real = RealPath(path);
         try
         {
-            if (SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out _) == 0 && pidl != IntPtr.Zero &&
-                SHOpenFolderAndSelectItems(pidl, 0, null, 0) == 0)
-                return;
+            AllowSetForegroundWindow(AsfwAny);
+            System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{real}\"");
+            return;
         }
         catch
         {
-            // Fall through to opening the folder.
+            // Fall through to opening the folder itself.
         }
-        finally
-        {
-            if (pidl != IntPtr.Zero) ILFree(pidl);
-        }
-        Open(Path.GetDirectoryName(path) ?? path);
+        Open(Path.GetDirectoryName(real) ?? real);
     }
 
     /// <summary>Opens a folder in Explorer: with its newest file selected if it has any, so the user sees the latest one.</summary>
@@ -68,6 +55,7 @@ internal static class ShellOpen
         path = RealPath(path);
         try
         {
+            AllowSetForegroundWindow(AsfwAny);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             return true;
         }
@@ -112,12 +100,9 @@ internal static class ShellOpen
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHParseDisplayName(string name, IntPtr bindingContext, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+    /// <summary>Lets the window Explorer (or the file's app) opens come to the front, instead of opening behind PowerDraw.</summary>
+    private const uint AsfwAny = unchecked((uint)-1);
 
-    [DllImport("shell32.dll")]
-    private static extern int SHOpenFolderAndSelectItems(IntPtr pidlFolder, uint cidl, IntPtr[]? apidl, uint flags);
-
-    [DllImport("shell32.dll")]
-    private static extern void ILFree(IntPtr pidl);
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 }

@@ -79,7 +79,7 @@ internal static class CrashLog
         uint flags = MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST | (path is not null ? MB_YESNO : MB_OK);
         if (MessageBoxW(IntPtr.Zero, text, "PowerDraw crashed", flags) == IDYES && path is not null)
         {
-            ShellOpen.ShowInFolder(path, wait: true);
+            ShellOpen.ShowInFolder(path);
         }
         return true;
     }
