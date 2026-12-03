@@ -2,6 +2,12 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **📦 Installer.** Releases now include **`PowerDraw-x.y.z-Setup-x64.exe`** (and ARM64). Run it and PowerDraw appears in the Start menu (plus an optional desktop shortcut), with an uninstaller in Settings → Apps. No admin rights needed. Installing a newer version upgrades the old one, and your settings and recordings are always kept. The portable zip is still there if you prefer it.
+
 ## v0.4.0 (2026-12-03)
 
 ### ✨ New

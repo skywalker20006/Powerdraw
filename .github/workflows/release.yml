@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag like v0.1.0 to build self-contained zips and attach them to a GitHub Release.
-# Can also be run by hand from the Actions tab (builds the zips as workflow artifacts only).
+# Push a tag like v0.1.0 to build self-contained zips and installers and attach them to a GitHub Release.
+# Can also be run by hand from the Actions tab (builds them as workflow artifacts only).
 on:
   push:
     tags: ['v*']
@@ -18,8 +18,10 @@ jobs:
         include:
           - rid: win-x64
             platform: x64
+            arch: x64
           - rid: win-arm64
             platform: ARM64
+            arch: arm64
     steps:
       - uses: actions/checkout@v4
 
@@ -36,11 +38,25 @@ jobs:
             -r ${{ matrix.rid }} -p:Platform=${{ matrix.platform }} -p:Version=$version `
             -o publish/${{ matrix.rid }}
           Compress-Archive -Path publish/${{ matrix.rid }}/* -DestinationPath "PowerDraw-$version-${{ matrix.rid }}.zip"
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      # Per-user installer (installer/PowerDraw.iss): Start menu and desktop shortcuts, uninstaller, no admin.
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $fileVersion = if ($env:VERSION -match '^\d+\.\d+\.\d+$') { $env:VERSION } else { '0.0.0' }
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DFileVersion=$fileVersion" "/DArch=${{ matrix.arch }}" `
+            "/DSourceDir=$PWD\publish\${{ matrix.rid }}" "/O$PWD" installer\PowerDraw.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: PowerDraw-${{ matrix.rid }}
-          path: '*.zip'
+          path: |
+            *.zip
+            *.exe
 
   release:
     needs: build
@@ -67,6 +83,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/*.exe
           body_path: release-notes.md
           generate_release_notes: true

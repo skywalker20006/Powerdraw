@@ -79,11 +79,19 @@ Some numbers come straight from the hardware; others have to be worked out. Powe
 
 ## ⬇️ Download
 
-1. Download the latest zip from [**Releases**](../../releases/latest): `win-x64` for almost every laptop, or `win-arm64` for Snapdragon/ARM.
-2. Extract it anywhere and run **`PowerDraw.exe`**. There's nothing to install, and no .NET or other runtimes needed.
+**Installer (recommended)**
+
+1. From [**Releases**](../../releases/latest), download **`PowerDraw-x.y.z-Setup-x64.exe`** (or `Setup-arm64` for Snapdragon/ARM laptops).
+2. Run it and click **Install**. PowerDraw is added to the **Start menu** (and the desktop, if you leave that box ticked), and can be uninstalled from **Settings → Apps**.
+
+It installs just for you: no admin rights needed, and no .NET or other runtimes. To update, run the newer installer. Your settings and recordings are kept, and uninstalling keeps them too (they're in `%LOCALAPPDATA%\PowerDraw`).
+
+**Portable zip**
+
+Prefer nothing installed? Download the `win-x64` (or `win-arm64`) zip instead, extract it anywhere and run **`PowerDraw.exe`**.
 
 > [!NOTE]
-> PowerDraw isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway**.
+> PowerDraw isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"* for the installer or the app. Click **More info → Run anyway**.
 
 **Requirements:** Windows 10 (version 2004) or Windows 11.
 
@@ -148,7 +156,7 @@ To produce a self-contained build like the release zips:
 dotnet publish src/PowerDraw/PowerDraw.csproj -c Release -r win-x64 -p:Platform=x64 -o publish/win-x64
 ```
 
-Releases are built by GitHub Actions: pushing a tag like `v0.1.0` builds the x64 and ARM64 zips and attaches them to a GitHub Release.
+Releases are built by GitHub Actions: pushing a tag like `v0.1.0` builds the x64 and ARM64 zips and installers and attaches them to a GitHub Release, with notes from that version's section of `CHANGELOG.md`. The installer is made with [Inno Setup](https://jrsoftware.org/isinfo.php) from `installer/PowerDraw.iss`.
 
 <details>
 <summary>Project layout</summary>
@@ -171,7 +179,7 @@ Built with WinUI 3 (Windows App SDK, self-contained) and Win2D.
 ## 🗺️ Roadmap
 
 - Lower frame rate automatically on battery, to save even more power
-- An installer with automatic updates
+- Automatic updates (there's an installer now; updates still mean running the newer one)
 - Code signing, so SmartScreen stops complaining
 - GPU power for Intel Arc graphics
 - Fan speeds on more laptop brands
