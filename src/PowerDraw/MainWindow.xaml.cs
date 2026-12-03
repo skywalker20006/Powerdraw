@@ -50,6 +50,12 @@ public sealed partial class MainWindow : Window
         SetupWindow();
         SetupEasterEggs();
 
+        // First time PowerDraw is opened on this PC: show the welcome guide once the window is up.
+        // (POWERDRAW_SIMULATE=firstrun shows it anyway, for testing.)
+        bool simulateFirstRun = Environment.GetEnvironmentVariable("POWERDRAW_SIMULATE")?.Contains("firstrun", StringComparison.OrdinalIgnoreCase) == true;
+        if (_settings.IsFirstRun && !_settings.WelcomeShown || simulateFirstRun)
+            RootGrid.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ShowWelcome);
+
         _loadingSettings = true;
         ChargerRatingBox.Value = _settings.ChargerRatingW;
         DontWakeGpuToggle.IsOn = _settings.DontWakeGpu;
@@ -100,7 +106,7 @@ public sealed partial class MainWindow : Window
             _frameTimer.Interval = e.WindowActivationState == WindowActivationState.Deactivated ? BackgroundFrameInterval : FocusedFrameInterval;
             // Keep keyboard focus on the diagram so typed easter-egg codes are heard. (Pointer focus: no focus
             // rectangle drawn around anything just because the window was activated.)
-            if (e.WindowActivationState != WindowActivationState.Deactivated && !OverlayOpen)
+            if (e.WindowActivationState != WindowActivationState.Deactivated && !OverlayOpen && !WelcomeOpen)
                 FlowCanvas.Focus(FocusState.Pointer);
         };
         Closed += OnClosed;
@@ -120,7 +126,7 @@ public sealed partial class MainWindow : Window
 
         // On launch the window activates before the diagram has loaded, so Windows would otherwise give
         // focus (and a focus rectangle) to the first button. Hand it to the diagram once it exists.
-        FlowCanvas.Loaded += (_, _) => FlowCanvas.Focus(FocusState.Pointer);
+        FlowCanvas.Loaded += (_, _) => { if (!WelcomeOpen) FlowCanvas.Focus(FocusState.Pointer); };
 
         // Arrow keys on the diagram are for the Konami code, not for moving keyboard focus around the window.
         FlowCanvas.KeyDown += (_, e) =>
@@ -308,7 +314,7 @@ public sealed partial class MainWindow : Window
     private void ChargerRatingBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
         if (_loadingSettings || double.IsNaN(args.NewValue)) return;
-        _settings.ChargerRatingW = Math.Clamp(args.NewValue, 15, 500);
+        _settings.ChargerRatingW = Math.Clamp(args.NewValue, 15, 2000);
         _settings.Save();
     }
 
@@ -483,6 +489,33 @@ public sealed partial class MainWindow : Window
     {
         HelpOverlay.Visibility = Visibility.Collapsed;
         if (!OverlayOpen) _frameTimer.Start();
+    }
+
+    // ------------------------------------------------------------------ welcome guide
+
+    private bool WelcomeOpen => WelcomeOverlay.Visibility == Visibility.Visible;
+
+    private void ShowWelcome()
+    {
+        WelcomeOverlay.Visibility = Visibility.Visible;
+        Welcome.Start();
+    }
+
+    private void ShowWelcome_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsFlyout.Hide();
+        ShowWelcome();
+    }
+
+    private void Welcome_Closed(object? sender, EventArgs e)
+    {
+        WelcomeOverlay.Visibility = Visibility.Collapsed;
+        if (!_settings.WelcomeShown)
+        {
+            _settings.WelcomeShown = true;
+            _settings.Save(); // straight away, so it won't show again even if PowerDraw doesn't close normally
+        }
+        FlowCanvas.Focus(FocusState.Pointer);
     }
 
     private bool OverlayOpen => HelpOverlay.Visibility == Visibility.Visible || ReportOverlay.Visibility == Visibility.Visible;

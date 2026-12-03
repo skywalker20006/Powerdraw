@@ -2,6 +2,16 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **👋 Welcome guide.** The first time you open PowerDraw, a short six-page tour explains the power-flow diagram, what's measured and what's estimated, recording a session, the readouts and history chart, and where help and settings are. Use Next/Back (or the arrow keys), or skip it. It only appears once, and you can open it again any time from **Settings → Welcome guide**.
+
+### 🛠️ Improved
+
+- The charger / power supply rating in Settings now goes up to 2000 W, for big desktop power supplies.
+
 ## v0.5.0 (2026-12-04)
 
 ### ✨ New

@@ -117,7 +117,7 @@
                             <!-- Column 1: display and sensors -->
                             <StackPanel Grid.Row="1" Spacing="16">
                                 <TextBlock Text="DISPLAY &amp; SENSORS" Style="{StaticResource SettingsColumnTitle}" />
-                                <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="500"
+                                <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="2000"
                                            SmallChange="5" LargeChange="20" SpinButtonPlacementMode="Inline"
                                            ValueChanged="ChargerRatingBox_ValueChanged" />
                                 <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping graphics card"
@@ -137,6 +137,11 @@
                                     <TextBlock Style="{StaticResource SettingHint}"
                                                Text="On AC, charger output is estimated as CPU + GPU + platform. The platform figure (screen, SSD, RAM, fans…) is learned automatically whenever you run on battery." />
                                     <Button Content="Reset calibration" Click="ResetCalibration_Click" />
+                                </StackPanel>
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Welcome guide" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Style="{StaticResource SettingHint}" Text="A quick tour of what PowerDraw shows and how to use it." />
+                                    <Button Content="Show the welcome guide" Click="ShowWelcome_Click" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -254,6 +259,11 @@
         <Grid x:Name="ReportOverlay" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed"
               Background="#F2020409" Tapped="ReportOverlay_Tapped">
             <views:SessionReport x:Name="Report" MaxWidth="1240" Margin="32,4,32,24" CloseRequested="Report_CloseRequested" />
+        </Grid>
+
+        <!-- Welcome guide (first run, or Settings → Welcome guide). Covers the title bar too; the diagram keeps running behind. -->
+        <Grid x:Name="WelcomeOverlay" Grid.RowSpan="3" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#D9020409">
+            <views:WelcomeGuide x:Name="Welcome" Closed="Welcome_Closed" />
         </Grid>
     </Grid>
 </Window>

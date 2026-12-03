@@ -10,6 +10,16 @@ public sealed class AppSettings
     /// <summary>Don't query the graphics card (NVIDIA or AMD) while Windows has it powered down (avoids waking it and wasting battery).</summary>
     public bool DontWakeGpu { get; set; } = true;
 
+    /// <summary>The welcome guide has been seen (or skipped).</summary>
+    public bool WelcomeShown { get; set; }
+
+    /// <summary>
+    /// True when there was no settings file yet: PowerDraw is being opened for the first time on this PC.
+    /// Not saved. People who already had PowerDraw before the welcome guide existed don't count as new.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsFirstRun { get; private init; }
+
     /// <summary>Show the SCREEN circle in the diagram (display only: the reading still counts towards the totals).</summary>
     public bool ShowScreen { get; set; } = true;
 
@@ -52,7 +62,7 @@ public sealed class AppSettings
                 var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions);
                 if (s is not null)
                 {
-                    s.ChargerRatingW = Math.Clamp(s.ChargerRatingW, 15, 500);
+                    s.ChargerRatingW = Math.Clamp(s.ChargerRatingW, 15, 2000); // up to big desktop power supplies
                     s.PlatformW = Math.Clamp(s.PlatformW, 2, 300);
                     return s;
                 }
@@ -60,9 +70,10 @@ public sealed class AppSettings
         }
         catch
         {
-            // Corrupt or unreadable settings: fall back to defaults.
+            // Corrupt or unreadable settings: fall back to defaults (but this isn't a first run).
+            return new AppSettings();
         }
-        return new AppSettings();
+        return new AppSettings { IsFirstRun = !File.Exists(FilePath) };
     }
 
     public void Save()

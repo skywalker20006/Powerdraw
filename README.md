@@ -31,6 +31,7 @@ A live, animated power-flow monitor for Windows laptops: from the charger or bat
 - **5-minute history chart** for system, charger, CPU, GPU and battery power.
 - **Session recording:** press ⏺ in the title bar, go and play a game, then press it again for a full **session report**: energy used, average and peak draw, power over time, where the energy went, time on battery vs charger, CPU/GPU load, clocks and temperatures, plus a few fun facts. It keeps recording in the background or minimized. Every recording is also saved as a CSV (one row a second, like HWiNFO's logging), and the report can be saved as an image to share. Past recordings are listed in Settings.
 - **About my device:** Settings shows your PC at a glance: model, CPU, graphics, RAM, storage and battery health. A **hardware report** button saves what your laptop can and can't measure, for sending with feedback.
+- **Welcome guide:** a short tour the first time you open PowerDraw, explaining the diagram, what's measured vs estimated, recording, and where to find things. Reopen it any time from Settings.
 - **Built-in explanation:** the **?** button shows exactly how every number is measured, and which ones are estimates.
 
 ## 📸 Screenshots
