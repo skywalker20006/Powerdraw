@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
     private readonly FlowRenderer _flow;
     private readonly HistoryRenderer _history = new();
     private readonly Recorder _recorder = new();
+    private TrayWatts? _tray;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _frameTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _toastTimer;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
@@ -59,6 +60,8 @@ public sealed partial class MainWindow : Window
         _loadingSettings = true;
         ChargerRatingBox.Value = _settings.ChargerRatingW;
         DontWakeGpuToggle.IsOn = _settings.DontWakeGpu;
+        TrayWattsToggle.IsOn = _settings.ShowTrayWatts;
+        ApplyTrayWatts();
         ShowScreenBox.IsChecked = _settings.ShowScreen;
         ShowFansBox.IsChecked = _settings.ShowFans;
         ShowUsbPortsBox.IsChecked = _settings.ShowUsbPorts;
@@ -253,6 +256,7 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() => CrashLog.Guard(() =>
         {
             _latest = s;
+            _tray?.Update(s);
             ViewModel.Update(s);
             _history.Add(s);
             ChartCanvas.Invalidate();
@@ -316,6 +320,41 @@ public sealed partial class MainWindow : Window
         if (_loadingSettings || double.IsNaN(args.NewValue)) return;
         _settings.ChargerRatingW = Math.Clamp(args.NewValue, 15, 2000);
         _settings.Save();
+    }
+
+    // ------------------------------------------------------------------ live watts in the taskbar
+
+    private void TrayWattsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        _settings.ShowTrayWatts = TrayWattsToggle.IsOn;
+        _settings.Save();
+        ApplyTrayWatts();
+    }
+
+    private void ApplyTrayWatts()
+    {
+        if (_settings.ShowTrayWatts && _tray is null)
+        {
+            _tray = new TrayWatts();
+            _tray.OpenRequested += BringToFront;
+            _tray.HideRequested += () => TrayWattsToggle.IsOn = false; // goes through TrayWattsToggle_Toggled
+            _tray.ExitRequested += Close;
+            if (_latest is not null) _tray.Update(_latest);
+        }
+        else if (!_settings.ShowTrayWatts && _tray is not null)
+        {
+            _tray.Dispose();
+            _tray = null;
+        }
+    }
+
+    /// <summary>Shows the window again, restoring it if it was minimized (e.g. from the taskbar watts icon).</summary>
+    private void BringToFront()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized) p.Restore();
+        AppWindow.Show();
+        Activate();
     }
 
     private void DontWakeGpuToggle_Toggled(object sender, RoutedEventArgs e)
@@ -629,6 +668,8 @@ public sealed partial class MainWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _frameTimer.Stop();
+        _tray?.Dispose();
+        _tray = null;
         if (_recorder.IsRecording) _recorder.Stop();
         _recorder.Dispose();
         _hub.SnapshotReady -= OnSnapshot;

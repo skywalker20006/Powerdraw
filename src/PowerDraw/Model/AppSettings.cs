@@ -10,6 +10,9 @@ public sealed class AppSettings
     /// <summary>Don't query the graphics card (NVIDIA or AMD) while Windows has it powered down (avoids waking it and wasting battery).</summary>
     public bool DontWakeGpu { get; set; } = true;
 
+    /// <summary>Show the total watts as an icon in the taskbar's notification area.</summary>
+    public bool ShowTrayWatts { get; set; }
+
     /// <summary>The welcome guide has been seen (or skipped).</summary>
     public bool WelcomeShown { get; set; }
 

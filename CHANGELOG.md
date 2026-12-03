@@ -2,6 +2,12 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **⚡ Live watts in the taskbar.** Turn on **Settings → Live watts in the taskbar** and an icon next to the clock shows your PC's total watts, updated every second, even while PowerDraw is minimized (great while gaming). It's cyan on the charger and orange on battery, and adapts to a light or dark taskbar. Hover for CPU, GPU and battery details, click to open PowerDraw, or right-click for *Open*, *Hide live watts* and *Exit*. On Windows 11, new icons start in the hidden "^" area: drag it next to the clock, or allow it under Settings → Personalization → Taskbar → Other system tray icons.
+
 ## v0.6.0 (2026-12-04)
 
 ### ✨ New

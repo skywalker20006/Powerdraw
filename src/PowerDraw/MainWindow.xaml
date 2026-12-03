@@ -124,6 +124,12 @@
                                               OnContent="On (saves battery)" OffContent="Off (always sample)"
                                               Toggled="DontWakeGpuToggle_Toggled" />
                                 <StackPanel Spacing="2">
+                                    <ToggleSwitch x:Name="TrayWattsToggle" Header="Live watts in the taskbar"
+                                                  OnContent="On" OffContent="Off" Toggled="TrayWattsToggle_Toggled" />
+                                    <TextBlock Style="{StaticResource SettingHint}"
+                                               Text="Shows the total watts next to the clock, even while PowerDraw is minimized. Hover for details, click to open. On Windows 11, you may need to allow it under Settings → Personalization → Taskbar → Other system tray icons." />
+                                </StackPanel>
+                                <StackPanel Spacing="2">
                                     <TextBlock Text="Show in diagram" Style="{StaticResource SettingTitle}" />
                                     <TextBlock Style="{StaticResource SettingHint}"
                                                Text="Hiding a circle only removes it from the diagram. Its watts still count towards the totals." />
