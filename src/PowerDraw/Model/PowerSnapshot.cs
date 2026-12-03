@@ -58,7 +58,15 @@ public sealed record FanReading(IReadOnlyList<(string Name, int Rpm)> Fans, doub
 /// </summary>
 public sealed record PortsReading(IReadOnlyList<string> Devices, double Watts, PortsSource Source, IReadOnlyList<string> Phones);
 
-public enum PortsSource { MeasuredOnBattery, Learned, Typical }
+public enum PortsSource
+{
+    /// <summary>On battery, measured as the rise in drain above a steady "without the device" baseline.</summary>
+    MeasuredOnBattery,
+    /// <summary>On battery, but no valid baseline yet (e.g. plugged in before PowerDraw saw the laptop without it): rough.</summary>
+    MeasuredNoBaseline,
+    Learned,
+    Typical,
+}
 
 public sealed record PowerSnapshot(
     DateTime Time,

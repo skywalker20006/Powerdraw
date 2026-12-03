@@ -118,6 +118,7 @@ public sealed class MainViewModel
             Ports["Source"] = port.Source switch
             {
                 PortsSource.MeasuredOnBattery => "Extra battery drain",
+                PortsSource.MeasuredNoBaseline => "Rough · unplug it for 30 s for a baseline",
                 PortsSource.Learned => "Remembered from battery",
                 _ => "Typical for this device",
             };

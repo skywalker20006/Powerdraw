@@ -25,6 +25,13 @@ internal sealed class PowerEstimator
     private const double PartsLagAlpha = 0.15;
     private double _partsLagged = double.NaN;
     private readonly Queue<(double Parts, double Drain, double[] X)> _window = new();
+
+    // Steadiness check for the USB ports baseline.
+    private const int SteadyWindow = 10;                                       // seconds of battery readings
+    private const double SteadyRangeW = 3;                                     // max swing within that window
+    private static readonly TimeSpan SettleAfterUnplug = TimeSpan.FromSeconds(25);
+    private readonly Queue<double> _drainWindow = new();
+    private DateTime? _onBatterySince;
     private DateTime _lastSave = DateTime.UtcNow;
     private bool _dirty;
 
@@ -48,7 +55,29 @@ internal sealed class PowerEstimator
         bool anyPorts = portDevices.Count > 0;
         _partsLagged = double.IsNaN(_partsLagged) ? parts : _partsLagged + PartsLagAlpha * (parts - _partsLagged);
 
-        var x = PlatformModel.FeaturesFor(screen?.BrightnessPct, fans?.Fans);
+        var x = PlatformModel.FeaturesFor(screen?.BrightnessPct, screen?.RefreshHz, fans?.Fans);
+
+        // "Steady" = on battery for a while and the drain not swinging around. Right after unplugging, Windows
+        // dims the screen, drops the refresh rate and throttles the CPU, and the battery's reading lags behind,
+        // so nothing measured in that window is a trustworthy baseline.
+        bool onBatteryNow = !onAc && hasBattery;
+        if (onBatteryNow) _onBatterySince ??= DateTime.UtcNow;
+        else
+        {
+            _onBatterySince = null;
+            _drainWindow.Clear();
+        }
+        if (onBatteryNow && rate < -0.1)
+        {
+            _drainWindow.Enqueue(-rate);
+            if (_drainWindow.Count > SteadyWindow) _drainWindow.Dequeue();
+        }
+        bool steady = _onBatterySince is { } since && DateTime.UtcNow - since > SettleAfterUnplug &&
+                      _drainWindow.Count >= SteadyWindow && _drainWindow.Max() - _drainWindow.Min() < SteadyRangeW;
+
+        // Anything that changes the screen's power invalidates a "without the phone" baseline.
+        string screenKey = screen is null ? "" :
+            $"{Math.Round(screen.BrightnessPct / 10)}|{PlatformModel.IsHighRefresh(screen.RefreshHz)}";
         // While a USB device is plugged in, the leftover drain includes its charging, so don't learn from it.
         Calibrate(onAc, hasBattery, rate, parts, partsKnown, x, userActive && !anyPorts);
 
@@ -71,8 +100,7 @@ internal sealed class PowerEstimator
             // The battery reports its drain a few seconds late, while CPU/GPU watts are instant. Compare the drain
             // with equally delayed CPU/GPU figures, or a load that just stopped would look like port power.
             double laggedLeftover = -rate - _partsLagged;
-            portsW = _ports.UpdateOnBattery(portDevices, laggedLeftover - _model.Predict(x), userActive);
-            portsSource = PortsSource.MeasuredOnBattery;
+            (portsW, portsSource) = _ports.UpdateOnBattery(portDevices, laggedLeftover - _model.Predict(x), userActive, steady, screenKey);
             platform = Math.Max(0, leftover - portsW);
             measured = true;
             charger = 0;
@@ -88,7 +116,7 @@ internal sealed class PowerEstimator
 
         // Split the platform into screen, fans and everything else.
         ScreenReading? screenReading = screen is null ? null
-            : new ScreenReading(screen.BrightnessPct, screen.RefreshHz, _model.ScreenW(screen.BrightnessPct), _model.ScreenConfident);
+            : new ScreenReading(screen.BrightnessPct, screen.RefreshHz, _model.ScreenW(screen.BrightnessPct, screen.RefreshHz), _model.ScreenConfident);
         FanReading? fanReading = fans is null ? null
             : new FanReading(fans.Fans, _model.FansW(x), _model.FansConfident);
 

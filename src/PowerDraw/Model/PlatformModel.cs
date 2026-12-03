@@ -3,9 +3,10 @@ namespace PowerDraw.Model;
 /// <summary>
 /// Learns how the "platform" power (everything except CPU and discrete GPU) depends on things we can read:
 ///
-///   platform ≈ base + screenSlope × brightness + fanCoef × fanLoad
+///   platform ≈ base + screenSlope × brightness + fanCoef × fanLoad + highRefreshW × highRefresh
 ///
-/// where brightness is 0..1 and fanLoad = Σ (rpm / 1000)³ / 100 (fan power rises roughly with the cube of speed).
+/// where brightness is 0..1, fanLoad = Σ (rpm / 1000)³ / 100 (fan power rises roughly with the cube of speed)
+/// and highRefresh is 1 when the display runs above 75 Hz (e.g. 144 Hz), else 0.
 ///
 /// It's trained only on battery, where platform = battery drain − CPU − GPU is measured. Fitting uses
 /// ridge regression towards sensible priors, so with little variety in the data (e.g. brightness never changes)
@@ -13,14 +14,15 @@ namespace PowerDraw.Model;
 /// </summary>
 internal sealed class PlatformModel
 {
-    public const int Features = 3;
+    public const int Features = 4;
 
     /// <summary>Panel electronics drawn even at minimum backlight. Not separable from the base, so fixed.</summary>
     public const double ScreenFloorW = 0.6;
 
-    // Priors: base (overwritten per laptop), ~4 W of backlight at 100 %, ~2.5 W per fan at 6000 RPM.
-    private static readonly double[] PriorMean = [12, 4.0, 1.2];
-    private static readonly double[] PriorWeight = [0.5, 30, 30];
+    // Priors: base (overwritten per laptop), ~4 W of backlight at 100 %, ~2.5 W per fan at 6000 RPM,
+    // ~1 W extra for a high refresh rate (panel and graphics both work harder).
+    private static readonly double[] PriorMean = [12, 4.0, 1.2, 1.0];
+    private static readonly double[] PriorWeight = [0.5, 30, 30, 30];
 
     private const double SampleWeight = 0.1;   // consecutive seconds are highly correlated
     private const double Forget = 0.9998;      // data half-life ≈ 1 hour of time on battery
@@ -31,7 +33,7 @@ internal sealed class PlatformModel
 
     public double[] Theta { get; } = (double[])PriorMean.Clone();
 
-    public static double[] FeaturesFor(double? brightnessPct, IReadOnlyList<(string Name, int Rpm)>? fans)
+    public static double[] FeaturesFor(double? brightnessPct, double? refreshHz, IReadOnlyList<(string Name, int Rpm)>? fans)
     {
         double b = brightnessPct is { } pct ? pct / 100.0 : 0;
         double load = 0;
@@ -41,12 +43,20 @@ internal sealed class PlatformModel
                 double k = rpm / 1000.0;
                 load += k * k * k;
             }
-        return [1, b, load / 100.0];
+        return [1, b, load / 100.0, IsHighRefresh(refreshHz) ? 1 : 0];
     }
 
-    public double Predict(double[] x) => Theta[0] * x[0] + Theta[1] * x[1] + Theta[2] * x[2];
+    public static bool IsHighRefresh(double? hz) => hz is > 75;
 
-    public double ScreenW(double brightnessPct) => ScreenFloorW + Theta[1] * brightnessPct / 100.0;
+    public double Predict(double[] x)
+    {
+        double sum = 0;
+        for (int i = 0; i < Features; i++) sum += Theta[i] * x[i];
+        return sum;
+    }
+
+    public double ScreenW(double brightnessPct, double? refreshHz) =>
+        ScreenFloorW + Theta[1] * brightnessPct / 100.0 + (IsHighRefresh(refreshHz) ? Theta[3] : 0);
 
     public double FansW(double[] x) => Theta[2] * x[2];
 
@@ -85,6 +95,16 @@ internal sealed class PlatformModel
         {
             s.CopyTo(_s, 0);
             t.CopyTo(_t, 0);
+        }
+        else if (settings.ModelS is { Length: 9 } s3 && settings.ModelT is { Length: 3 } t3)
+        {
+            // Saved by the 3-feature version (before refresh rate): keep everything learned so far and start
+            // the new refresh-rate feature with no data of its own.
+            for (int i = 0; i < 3; i++)
+            {
+                _t[i] = t3[i];
+                for (int j = 0; j < 3; j++) _s[i * Features + j] = s3[i * 3 + j];
+            }
         }
 
         // Base prior: the laptop's previously learned single platform figure, minus a typical screen share.
@@ -125,6 +145,7 @@ internal sealed class PlatformModel
         Theta[0] = Math.Clamp(b[0], 1, 80);
         Theta[1] = Math.Clamp(b[1], 0, 20);
         Theta[2] = Math.Clamp(b[2], 0, 10);
+        Theta[3] = Math.Clamp(b[3], 0, 5);
     }
 
     /// <summary>Gaussian elimination with partial pivoting; solution is left in <paramref name="b"/>.</summary>

@@ -87,8 +87,11 @@ internal sealed class UsbPortSensor
                 g.Nodes.Any(n => n.Service.Equals("USBSTOR", StringComparison.OrdinalIgnoreCase) || n.Service.Equals("UASPStor", StringComparison.OrdinalIgnoreCase)) ? PortDeviceKind.Storage :
                 PortDeviceKind.Other;
 
-            // The product string the device reports (e.g. "Pixel 8") beats generic driver names ("MTP USB Device").
-            string display = g.Nodes.Select(n => n.Product).FirstOrDefault(p => p.Length > 0 && !IsGeneric(p))
+            // Best name first: the one File Explorer shows for phones and cameras (the WPD node, e.g. "Apple iPhone",
+            // "Pixel 8"), then the product string the device reports, then driver names. Short all-caps strings like
+            // "PTP" or "MTP" are the names of a device's internal interfaces, not of the device, so they're skipped.
+            string display = g.Nodes.Where(n => n.Class == "WPD").Select(n => n.Name).FirstOrDefault(n => n.Length > 0 && !IsGeneric(n))
+                ?? g.Nodes.Select(n => n.Product).FirstOrDefault(p => p.Length > 0 && !IsGeneric(p))
                 ?? g.Nodes.Select(n => n.Name).FirstOrDefault(n => n.Length > 0 && !IsGeneric(n))
                 ?? g.Nodes.Select(n => n.Name).FirstOrDefault(n => n.Length > 0)
                 ?? "USB device";
@@ -99,7 +102,9 @@ internal sealed class UsbPortSensor
     }
 
     private static bool IsGeneric(string name) =>
+        (name.Length <= 4 && name.All(c => char.IsUpper(c) || char.IsDigit(c))) ||   // "PTP", "MTP", "HID"…
         name.Contains("Composite", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("MTP USB Device", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("USB Input Device", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("USB Mass Storage Device", StringComparison.OrdinalIgnoreCase);
 
