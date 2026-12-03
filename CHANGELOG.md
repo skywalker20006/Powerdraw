@@ -4,6 +4,11 @@ Each release's notes on GitHub come from its section below.
 
 ## Unreleased
 
+### ✨ New
+
+- **🔴 AMD Radeon graphics cards.** The GPU circle now works with AMD Radeon cards too, through AMD's own driver library (ADL): power, temperature, load and clocks. Like NVIDIA, a sleeping card is never woken up. *This is new and hasn't been tested on a real Radeon laptop yet: if you have one, please send a hardware report.*
+- The hardware report now lists every sensor AMD's driver offers (for Radeon cards and Ryzen chips), to help support more AMD laptops.
+
 ### 🐞 Fixed
 
 - The session report's fun fact no longer says the battery "had to help" just because the charger peaked near its rating. It now says so only when the battery really did help, and otherwise notes that the charger kept up (and whether it was also charging the battery at the time).

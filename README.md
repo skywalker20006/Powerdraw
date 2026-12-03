@@ -22,7 +22,7 @@ A live, animated power-flow monitor for Windows laptops: from the charger or bat
 
 - **Live power flow:** the charger and battery feed a central SYSTEM core, which feeds the CPU, GPU, platform and USB ports. Glowing particles show the direction of power, and lightning crackles harder as the watts climb.
 - **CPU power:** package, cores, integrated graphics and uncore, plus load and effective clock speed.
-- **GPU power** (NVIDIA): board power, current and maximum power limits, temperature, load and clocks.
+- **GPU power** (NVIDIA and AMD Radeon): board power, temperature, load and clocks, plus power limits on NVIDIA.
 - **Battery:** charge and discharge watts, charge level, health compared with design capacity, voltage and time left.
 - **Charger output and headroom:** how much of your charger's rating you're actually using, e.g. "131 W of 240 W, 109 W spare".
 - **Power modes:** detects *on battery*, *AC bypass* (battery idle at its charge limit), *AC charging* and *AC + battery assist* (the load is higher than the charger can supply).
@@ -68,7 +68,7 @@ Some numbers come straight from the hardware; others have to be worked out. Powe
 | | Where it comes from | |
 |---|---|---|
 | **CPU** watts | The CPU's own energy counters (Intel RAPL), via Windows | Measured |
-| **GPU** watts | NVIDIA's driver library (NVML) | Measured |
+| **GPU** watts | The graphics driver's own library: NVIDIA (NVML) or AMD (ADL) | Measured |
 | **Battery** watts, health, voltage | Windows battery API | Measured |
 | **Total draw on battery** | The battery's discharge rate | Measured |
 | **Charger output on AC** | CPU + GPU + platform + USB ports + battery charging | Estimated |
@@ -94,7 +94,7 @@ PowerDraw shows what your laptop can report, and any circle whose sensor isn't a
 | Feature | Works on |
 |---|---|
 | CPU power | Measured on most Intel laptops; **estimated** where the CPU doesn't report it (many AMD laptops) |
-| GPU power, limits, temperature | NVIDIA GPUs |
+| GPU power, temperature, load | NVIDIA GPUs; AMD Radeon cards (new, not yet tested on real hardware) |
 | Battery, charger estimate, screen, USB ports | Any Windows laptop with a battery |
 | Fan speeds (FANS circle) | ASUS laptops |
 
@@ -116,7 +116,7 @@ Everything else in the Compatibility table is what *should* work based on the Wi
 - **The charger rating isn't detected.** It defaults to 240 W; set your own in Settings so the "spare" figure is right.
 - **USB ports watts are a rough estimate.** They come from how much the battery drain rose when a device was plugged in, so they're only really measured on battery. Charge-only gadgets such as power banks don't identify themselves to Windows and aren't shown at all.
 - **Screen and fan watts are estimates** from a model learned on battery, based on brightness and fan speed. The screen is the built-in panel only; external monitors aren't counted.
-- **GPU power is NVIDIA only.** AMD and Intel graphics show no GPU circle.
+- **AMD Radeon support is new and untested.** It uses AMD's own driver library, but hasn't been tried on a real Radeon laptop yet. If you have one, a hardware report (Settings) would really help. Intel Arc cards show no GPU circle yet, and power limits are only shown for NVIDIA.
 - **CPU power comes from Windows' energy counters,** which most Intel laptops have but many AMD laptops don't. Without them, PowerDraw estimates CPU watts from CPU load and clock speed, learned while on battery, and marks them **est.** The estimate is rougher, and needs some time on battery (busy and idle) to learn.
 - **Fan speeds are ASUS only.**
 - **Not code-signed,** so SmartScreen warns on first run.
@@ -126,7 +126,7 @@ If PowerDraw crashes, it saves a short report to `%LOCALAPPDATA%\PowerDraw\crash
 
 ## 🔋 Light on your battery
 
-- **Never wakes a sleeping GPU.** On hybrid-graphics laptops the NVIDIA GPU powers off when idle. PowerDraw checks its power state first, and only reads it while it's already awake.
+- **Never wakes a sleeping GPU.** On hybrid-graphics laptops the graphics card (NVIDIA or AMD) powers off when idle. PowerDraw checks its power state first, and only reads it while it's already awake.
 - **Low-key animation:** about 20 fps when focused, about 13 fps in the background, and nothing at all when minimized.
 - **No admin rights, no drivers, no internet.** PowerDraw installs nothing, never connects anywhere and collects no telemetry. Everything it saves stays in `%LOCALAPPDATA%\PowerDraw`: `settings.json`, your recordings (in `Recordings`), and a crash report if it ever crashes.
 
@@ -155,7 +155,7 @@ Releases are built by GitHub Actions: pushing a tag like `v0.1.0` builds the x64
 
 ```
 src/PowerDraw/
-  Sensors/      CPU (Windows performance counters), NVIDIA (NVML), battery, screen,
+  Sensors/      CPU (Windows performance counters), NVIDIA (NVML), AMD (ADL), battery, screen,
                 ASUS fans, USB devices, GPU power state
   Model/        Snapshot types, power estimator, learned platform model, USB ports estimator, settings,
                 session recorder (CSV) and session statistics
@@ -173,11 +173,11 @@ Built with WinUI 3 (Windows App SDK, self-contained) and Win2D.
 - Lower frame rate automatically on battery, to save even more power
 - An installer with automatic updates
 - Code signing, so SmartScreen stops complaining
-- GPU power for AMD and Intel graphics
+- GPU power for Intel Arc graphics
 - Fan speeds on more laptop brands
 
 ## 📄 License
 
 [MIT](LICENSE)
 
-PowerDraw is an independent project and is not affiliated with or endorsed by ASUS, NVIDIA, Intel or Microsoft.
+PowerDraw is an independent project and is not affiliated with or endorsed by ASUS, NVIDIA, AMD, Intel or Microsoft.

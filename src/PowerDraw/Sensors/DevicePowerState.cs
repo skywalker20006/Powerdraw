@@ -4,7 +4,7 @@ namespace PowerDraw.Sensors;
 
 /// <summary>
 /// Reads a display adapter's current device power state (D0 = on, D3 = powered down) from Plug and Play,
-/// which does not wake the device up. Used to avoid poking a sleeping NVIDIA GPU on hybrid-graphics laptops.
+/// which does not wake the device up. Used to avoid poking a sleeping NVIDIA or AMD graphics card on hybrid-graphics laptops.
 /// </summary>
 internal static class DevicePowerState
 {

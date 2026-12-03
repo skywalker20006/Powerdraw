@@ -60,7 +60,7 @@ public sealed partial class HelpPanel : UserControl
             return;
         }
         LaptopName.Text = (st.Maker.Length > 0 ? st.Maker + " · " : "") + st.CpuName
-            + (st.NvidiaGpu is { } gpu ? " · " + gpu : "")
+            + (st.GpuName is { } gpu ? " · " + gpu : "")
             + (st.Simulated is { } sim ? $"  (testing mode: {sim})" : "");
 
         AddLaptopRow("CPU power",
@@ -70,11 +70,11 @@ public sealed partial class HelpPanel : UserControl
                 + (cpuEstimateConfident ? "." : ". Still learning: use the laptop on battery for a while, with the CPU both busy and idle.")
             : "This CPU reports neither its power nor its load.");
 
-        var others = st.DisplayAdapters.Where(a => a.Vendor != "NVIDIA").Select(a => a.Name).ToList();
-        AddLaptopRow("GPU power", st.NvidiaGpu is not null ? Support.Measured : Support.Missing,
-            st.NvidiaGpu is { } nv ? $"{nv}, through NVIDIA's driver."
-            : "Only NVIDIA graphics cards are supported so far." + (others.Count > 0 ? " Found: " + string.Join(", ", others) + "." : "")
-                + " Built-in graphics are counted in the CPU's power.");
+        var cards = st.DisplayAdapters.Where(a => !a.IsBuiltIn).Select(a => a.Name).ToList();
+        AddLaptopRow("GPU power", st.GpuName is not null ? Support.Measured : Support.Missing,
+            st.GpuName is { } name ? $"{name}, through {st.GpuSource ?? "its driver"}."
+            : cards.Count > 0 ? $"Found {string.Join(", ", cards)}, but its power can't be read: NVIDIA and AMD Radeon cards are supported so far."
+            : "No separate graphics card found. Built-in graphics are counted in the CPU's power.");
 
         AddLaptopRow("Battery", st.HasBattery ? Support.Measured : Support.Missing,
             st.HasBattery ? "Charge, discharge, health and voltage from Windows." : "No battery found, so totals can't be measured.");
@@ -165,7 +165,7 @@ public sealed partial class HelpPanel : UserControl
         (string Source, string How, string Shown, string ShownDetail, Color Color, bool IsMeasured, string Note)[] rows =
         [
             ("CPU energy counters (Intel RAPL)", "Windows Energy Meter counters", "CPU", "package · cores · iGPU", Palette.Cpu, true, "Reported by the CPU itself"),
-            ("NVIDIA driver (NVML)", "Only polled while the GPU is awake", "GPU", "board power · limits · temp", Palette.Gpu, true, "Reported by the GPU itself"),
+            ("Graphics driver (NVIDIA NVML / AMD ADL)", "Only polled while the GPU is awake", "GPU", "board power · temp · load", Palette.Gpu, true, "Reported by the GPU itself"),
             ("Battery fuel gauge", "Windows battery API + WMI", "BATTERY", "charge / discharge W · health", Palette.BatteryCharge, true, "Smoothed by the battery firmware"),
             ("Brightness + refresh rate", "Windows display settings", "SCREEN", "watts from the learned model", Palette.Screen, false, "Brightness read, watts learned"),
             ("ASUS fan controller (ACPI)", "Fan RPM, read-only", "FANS", "watts from the learned model", Palette.Fans, false, "Speed read, watts learned"),

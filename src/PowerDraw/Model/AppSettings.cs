@@ -7,7 +7,7 @@ public sealed class AppSettings
 {
     public double ChargerRatingW { get; set; } = 240;
 
-    /// <summary>Don't query the NVIDIA GPU while Windows has it powered down (avoids waking it and wasting battery).</summary>
+    /// <summary>Don't query the graphics card (NVIDIA or AMD) while Windows has it powered down (avoids waking it and wasting battery).</summary>
     public bool DontWakeGpu { get; set; } = true;
 
     /// <summary>Show the SCREEN circle in the diagram (display only: the reading still counts towards the totals).</summary>

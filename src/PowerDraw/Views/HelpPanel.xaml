@@ -129,7 +129,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Text="Battery-friendly by design" />
                             <TextBlock Style="{StaticResource CardText}"
-                                       Text="Sensors are read once a second. The NVIDIA GPU is only asked for readings while it's already awake. PowerDraw checks its power state first, so it never wakes a sleeping GPU. The animation runs at about 20 fps when focused, about 13 fps in the background, and stops when minimized or while this page is open." />
+                                       Text="Sensors are read once a second. The graphics card is only asked for readings while it's already awake. PowerDraw checks its power state first, so it never wakes a sleeping GPU. The animation runs at about 20 fps when focused, about 13 fps in the background, and stops when minimized or while this page is open." />
                         </StackPanel>
                     </Border>
 
@@ -137,7 +137,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Text="No admin, no drivers, no internet" />
                             <TextBlock Style="{StaticResource CardText}"
-                                       Text="Every reading uses standard Windows interfaces, the NVIDIA driver's own library, or a read-only ASUS status call. PowerDraw installs no drivers, needs no admin rights and never connects to the internet. Everything it saves (settings, recordings and any crash or hardware reports) stays in %LOCALAPPDATA%\PowerDraw." />
+                                       Text="Every reading uses standard Windows interfaces, the graphics driver's own library (NVIDIA or AMD), or a read-only ASUS status call. PowerDraw installs no drivers, needs no admin rights and never connects to the internet. Everything it saves (settings, recordings and any crash or hardware reports) stays in %LOCALAPPDATA%\PowerDraw." />
                         </StackPanel>
                     </Border>
 
@@ -145,7 +145,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Text="On other laptops" />
                             <TextBlock Style="{StaticResource CardText}"
-                                       Text="Circles hide themselves when their sensor isn't available. GPU needs an NVIDIA graphics card. FANS needs an ASUS laptop. SCREEN needs a built-in display. CPU power comes from Windows' Energy Meter counters, which most Intel laptops have. Where they're missing (many AMD laptops), PowerDraw estimates CPU watts from CPU load and clock speed, learned on battery. &quot;On this laptop&quot; above shows what yours supports, and Settings → Hardware report saves it to send to the developer." />
+                                       Text="Circles hide themselves when their sensor isn't available. GPU needs an NVIDIA or AMD Radeon graphics card. FANS needs an ASUS laptop. SCREEN needs a built-in display. CPU power comes from Windows' Energy Meter counters, which most Intel laptops have. Where they're missing (many AMD laptops), PowerDraw estimates CPU watts from CPU load and clock speed, learned on battery. &quot;On this laptop&quot; above shows what yours supports, and Settings → Hardware report saves it to send to the developer." />
                         </StackPanel>
                     </Border>
 

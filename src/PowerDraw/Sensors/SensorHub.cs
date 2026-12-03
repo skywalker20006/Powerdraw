@@ -13,6 +13,7 @@ internal sealed class SensorHub : IDisposable
 
     private CpuSensor? _cpu;
     private NvidiaGpuSensor? _gpu;
+    private AmdGpuSensor? _amd;
     private BatterySensor? _battery;
     private ScreenSensor? _screen;
     private AsusFanSensor? _fans;
@@ -44,6 +45,8 @@ internal sealed class SensorHub : IDisposable
         {
             _cpu = new CpuSensor();
             _gpu = new NvidiaGpuSensor();
+            // AMD's library is only loaded on laptops without an NVIDIA GPU.
+            if (!_gpu.Available) _amd = new AmdGpuSensor();
             _battery = new BatterySensor();
             _screen = new ScreenSensor();
             _fans = new AsusFanSensor();
@@ -64,7 +67,8 @@ internal sealed class SensorHub : IDisposable
                     if (!statusSet)
                     {
                         Status = new SensorStatus(snap.Cpu?.Name ?? "CPU", cpuPower, snap.Cpu?.UtilizationPct is not null,
-                            _gpu.Available && !Hide("nogpu") ? snap.Gpu?.Name ?? "NVIDIA GPU" : null,
+                            Hide("nogpu") ? null : _gpu.Available ? snap.Gpu?.Name ?? "NVIDIA GPU" : _amd?.Card?.Name,
+                            Hide("nogpu") ? null : _gpu.Available ? "NVIDIA's driver (NVML)" : _amd?.Available == true ? "AMD's driver (ADL)" : null,
                             adapters, Hide("nofans") ? 0 : _fans.Count, snap.Battery is not null, snap.Screen is not null,
                             CrashLog.LaptopModel(), Simulate);
                         statusSet = true;
@@ -90,7 +94,7 @@ internal sealed class SensorHub : IDisposable
     {
         var cpu = _cpu!.Read();
         if (Hide("nocpu")) cpu = cpu with { PackageW = null, CoresW = null, GraphicsW = null, DramW = null };
-        var gpu = Hide("nogpu") ? null : _gpu!.Read(_settings.DontWakeGpu);
+        var gpu = Hide("nogpu") ? null : _gpu!.Available ? _gpu.Read(_settings.DontWakeGpu) : _amd?.Read(_settings.DontWakeGpu);
         var (onAc, adequate, battery) = _battery!.Read();
         var screen = _screen!.Read();
         var fans = Hide("nofans") ? null : _fans!.Read();
@@ -107,6 +111,7 @@ internal sealed class SensorHub : IDisposable
             _estimator.Flush();
             _cpu?.Dispose();
             _gpu?.Dispose();
+            _amd?.Dispose();
             _fans?.Dispose();
         }
         _cts.Dispose();

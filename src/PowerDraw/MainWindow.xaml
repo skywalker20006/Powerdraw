@@ -118,7 +118,7 @@
                                 <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="500"
                                            SmallChange="5" LargeChange="20" SpinButtonPlacementMode="Inline"
                                            ValueChanged="ChargerRatingBox_ValueChanged" />
-                                <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping NVIDIA GPU"
+                                <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping graphics card"
                                               OnContent="On (saves battery)" OffContent="Off (always sample)"
                                               Toggled="DontWakeGpuToggle_Toggled" />
                                 <StackPanel Spacing="2">

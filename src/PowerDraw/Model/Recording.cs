@@ -18,7 +18,7 @@ public readonly record struct RecordSample(
     double? CpuW,
     double? CpuLoadPct,
     double? CpuMHz,
-    /// <summary>Null when there's no NVIDIA GPU; 0 while it's asleep.</summary>
+    /// <summary>Null when there's no supported graphics card; 0 while it's asleep.</summary>
     double? GpuW,
     bool GpuAwake,
     double? GpuTempC,

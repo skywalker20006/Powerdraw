@@ -10,8 +10,10 @@ internal sealed record SensorStatus(
     /// <summary>The CPU reports its own power (Windows Energy Meter counters).</summary>
     bool CpuPowerReported,
     bool CpuLoadReported,
-    /// <summary>Name of the NVIDIA GPU read through NVML, or null.</summary>
-    string? NvidiaGpu,
+    /// <summary>Name of the graphics card whose power is read (NVIDIA or AMD), or null.</summary>
+    string? GpuName,
+    /// <summary>Where its readings come from, e.g. "NVIDIA's driver (NVML)", or null.</summary>
+    string? GpuSource,
     IReadOnlyList<DisplayAdapter> DisplayAdapters,
     int FanCount,
     bool HasBattery,

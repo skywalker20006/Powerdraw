@@ -68,7 +68,8 @@ internal static class HardwareReport
                 : st.CpuLoadReported ? "Estimated: this CPU doesn't report its power, so it's learned on battery from CPU load and clock ("
                     + (cpuEstimateConfident ? "learned" : "still learning") + ")"
                 : "Not available: no power counters and no CPU load");
-            Line("GPU power", st.NvidiaGpu is { } nv ? $"Measured ({nv}, through NVIDIA's NVML)" : "Not available: no NVIDIA GPU found (other GPUs aren't supported yet)");
+            Line("GPU power", st.GpuName is { } gpu ? $"Measured ({gpu}, through {st.GpuSource})"
+                : "Not available: no supported graphics card found (NVIDIA and AMD Radeon are supported)");
             Line("Battery", st.HasBattery ? "Measured (Windows battery API)" : "No battery found");
             Line("Screen", st.HasScreen ? "Brightness read; watts estimated" : "Not available (no built-in display with brightness control)");
             Line("Fans", st.FanCount > 0 ? $"Speeds read: ASUS, {st.FanCount} fan(s); watts estimated" : "Not available: fan speeds are only read on ASUS laptops so far");
@@ -92,6 +93,12 @@ internal static class HardwareReport
         Section("GPU MONITORING LIBRARIES INSTALLED");
         var libs = HardwareInfo.GpuLibraries();
         sb.AppendLine(libs.Count > 0 ? "  " + string.Join(", ", libs) : "  none");
+
+        if (File.Exists(Path.Combine(Environment.SystemDirectory, "atiadlxx.dll")))
+        {
+            Section("AMD DRIVER SENSORS (ADL)");
+            AppendAmd(sb);
+        }
 
         Section("FAN INTERFACES");
         Line("ASUS ATKACPI", st is { FanCount: > 0 } ? $"found, {st.FanCount} fan(s)" : "not found");
@@ -131,5 +138,54 @@ internal static class HardwareReport
         sb.AppendLine();
         sb.AppendLine("No user name, PC name or serial numbers are included.");
         return sb.ToString();
+    }
+
+    private static readonly Dictionary<int, string> AmdSensorNames = new()
+    {
+        [AmdGpuSensor.ClkGfx] = "GPU clock (MHz)", [AmdGpuSensor.ClkMem] = "memory clock (MHz)", [3] = "SoC clock (MHz)",
+        [AmdGpuSensor.TempEdge] = "edge temp (C)", [9] = "memory temp (C)", [AmdGpuSensor.FanRpm] = "fan (RPM)", [15] = "fan (%)",
+        [16] = "SoC voltage (mV)", [AmdGpuSensor.SocPower] = "SoC power (W)", [18] = "SoC current", [AmdGpuSensor.ActivityGfx] = "GPU load (%)",
+        [20] = "memory load (%)", [21] = "GPU voltage (mV)", [AmdGpuSensor.AsicPower] = "chip power (W)", [AmdGpuSensor.TempHotspot] = "hotspot temp (C)",
+        [28] = "GFX temp (C)", [29] = "SoC temp (C)", [AmdGpuSensor.GfxPower] = "GFX power (W)", [AmdGpuSensor.TempCpu] = "CPU temp (C)",
+        [AmdGpuSensor.CpuPower] = "CPU power (W)", [AmdGpuSensor.ClkCpu] = "CPU clock (MHz)", [38] = "SmartShift CPU", [39] = "SmartShift GPU",
+        [46] = "APU power (W)", [47] = "total power limit (W)", [48] = "APU power limit (W)", [49] = "dGPU power limit (W)",
+        [AmdGpuSensor.BoardPower] = "board power (W)",
+    };
+
+    /// <summary>Every sensor AMD's driver reports, per adapter: tells us what Radeon cards and Ryzen chips offer.</summary>
+    private static void AppendAmd(StringBuilder sb)
+    {
+        try
+        {
+            using var amd = new AmdGpuSensor();
+            if (amd.Adapters.Count == 0)
+            {
+                sb.AppendLine("  library installed, but it found no AMD adapters");
+                return;
+            }
+            foreach (var a in amd.Adapters)
+            {
+                sb.AppendLine($"  {a.Name}  [{a.PciTag}, {(a.IsBuiltIn ? "built-in" : "separate card")}]");
+                var (state, _) = DevicePowerState.GetDisplayAdapterState(a.PciTag);
+                if (!a.IsBuiltIn && state is DevicePowerState.State.D3 or DevicePowerState.State.D2 or DevicePowerState.State.D1)
+                {
+                    sb.AppendLine("    asleep: not queried, so it isn't woken up. Run a game, then create the report again.");
+                    continue;
+                }
+                var sensors = amd.Query(a.Index);
+                if (sensors is null)
+                {
+                    sb.AppendLine("    couldn't read its sensors");
+                    continue;
+                }
+                sb.AppendLine("    " + (sensors.Count == 0 ? "no sensors reported" :
+                    string.Join(", ", sensors.OrderBy(kv => kv.Key).Select(kv =>
+                        $"{(AmdSensorNames.TryGetValue(kv.Key, out var n) ? n : "sensor " + kv.Key)} = {kv.Value}"))));
+            }
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine("  error reading ADL: " + ex.GetType().Name);
+        }
     }
 }
