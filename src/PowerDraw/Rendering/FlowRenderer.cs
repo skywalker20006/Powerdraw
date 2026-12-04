@@ -19,7 +19,7 @@ namespace PowerDraw.Rendering;
 /// Everything "electric" is drawn into a command list that is composited three times (wide blur, tight blur,
 /// sharp) with additive blending, which gives the neon bloom. Text is drawn last, sharp, on top.
 /// </summary>
-internal sealed class FlowRenderer : IDisposable
+internal sealed class FlowRenderer : IPowerView
 {
     private const float GaugeStart = MathF.PI * 0.75f;   // 135°: bottom-left
     private const float GaugeSweep = MathF.PI * 1.5f;    // 270° clockwise
@@ -135,6 +135,7 @@ internal sealed class FlowRenderer : IDisposable
 
     public void Draw(CanvasDrawingSession ds, ICanvasResourceCreatorWithDpi rc, Size size, float dt)
     {
+        if (_disposed) return; // a frame queued just before the window closed
         if (_blurWide is null) CreateResources(rc);
         dt = Math.Clamp(dt, 0f, 0.1f);
         _time += dt;
@@ -1290,8 +1291,11 @@ internal sealed class FlowRenderer : IDisposable
         return 3 * u * u * (l.P1 - l.P0) + 6 * u * t * (l.P2 - l.P1) + 3 * t * t * (l.P3 - l.P2);
     }
 
+    private bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         _blurWide?.Dispose(); _blurTight?.Dispose();
         _dash?.Dispose(); _roundCap?.Dispose();
         _halo?.Dispose(); _vignette?.Dispose();

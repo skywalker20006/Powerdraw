@@ -22,6 +22,8 @@ public sealed partial class MainWindow : Window
     private readonly SensorHub _hub;
     private readonly EasterEggs _eggs = new();
     private readonly FlowRenderer _flow;
+    private RigRenderer? _rig;
+    private XRayRenderer? _xray;
     private readonly HistoryRenderer _history = new();
     private readonly Recorder _recorder = new();
     private TrayWatts? _tray;
@@ -39,8 +41,16 @@ public sealed partial class MainWindow : Window
     private TimeSpan _lastCpu;
     private TimeSpan _lastHudAt;
 
-    private static readonly TimeSpan FocusedFrameInterval = TimeSpan.FromMilliseconds(15.625 * 3);
+    // Frame rates, as measured on an i7-13620H (PowerDraw's CPU use in brackets, % of the whole CPU):
+    //  * plugged in (or a desktop) and in front: 30 fps (~0.8 %), or 60 fps with Smooth animation on (~1.5 %);
+    //    these use a 1 ms timer resolution, only while in this state;
+    //  * on battery and in front: ~18 fps on Windows' normal 15.6 ms timer (~0.7 %);
+    //  * in the background (e.g. while gaming): ~11 fps; minimized or covered by help/report: not drawn at all.
+    private static readonly TimeSpan PluggedInFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 30);
+    private static readonly TimeSpan SmoothFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 60);
+    private static readonly TimeSpan BatteryFrameInterval = TimeSpan.FromMilliseconds(15.625 * 3);
     private static readonly TimeSpan BackgroundFrameInterval = TimeSpan.FromMilliseconds(15.625 * 5);
+    private bool _windowVisible = true, _windowFocused = true, _preciseTimer;
 
     public MainViewModel ViewModel { get; } = new();
 
@@ -50,6 +60,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         SetupWindow();
         SetupEasterEggs();
+        Welcome.RatingChanged += OnWelcomeRatingChanged;
 
         // First time PowerDraw is opened on this PC: show the welcome guide once the window is up.
         // (POWERDRAW_SIMULATE=firstrun shows it anyway, for testing.)
@@ -61,6 +72,7 @@ public sealed partial class MainWindow : Window
         ChargerRatingBox.Value = _settings.ChargerRatingW;
         DontWakeGpuToggle.IsOn = _settings.DontWakeGpu;
         TrayWattsToggle.IsOn = _settings.ShowTrayWatts;
+        SmoothAnimationToggle.IsOn = _settings.SmoothAnimation;
         ApplyTrayWatts();
         ShowScreenBox.IsChecked = _settings.ShowScreen;
         ShowFansBox.IsChecked = _settings.ShowFans;
@@ -70,13 +82,10 @@ public sealed partial class MainWindow : Window
 
         // The diagram is redrawn by a plain timer rather than a game loop: the process only wakes when it
         // actually draws (a game loop wakes on every display refresh, e.g. 144 times a second).
-        // Windows timers tick in 15.625 ms steps, so intervals are whole multiples of that:
-        // 3 ticks ≈ 21 fps while focused, 5 ticks ≈ 13 fps in the background (e.g. while gaming),
-        // and stopped when minimized.
+        // UpdateFrameRate picks the rate (see the intervals above).
         _frameTimer = DispatcherQueue.CreateTimer();
-        _frameTimer.Interval = FocusedFrameInterval;
         _frameTimer.Tick += (_, _) => CrashLog.Guard(FlowCanvas.Invalidate, "Frame timer");
-        _frameTimer.Start();
+        ApplyView(); // the saved view; also starts the frame timer (unless it's Simple)
 
         _toastTimer = DispatcherQueue.CreateTimer();
         _toastTimer.Interval = TimeSpan.FromSeconds(4.5);
@@ -101,12 +110,13 @@ public sealed partial class MainWindow : Window
 
         VisibilityChanged += (_, e) =>
         {
-            if (e.Visible && !OverlayOpen) _frameTimer.Start();
-            else _frameTimer.Stop();
+            _windowVisible = e.Visible;
+            UpdateFrameRate();
         };
         Activated += (_, e) =>
         {
-            _frameTimer.Interval = e.WindowActivationState == WindowActivationState.Deactivated ? BackgroundFrameInterval : FocusedFrameInterval;
+            _windowFocused = e.WindowActivationState != WindowActivationState.Deactivated;
+            UpdateFrameRate();
             // Keep keyboard focus on the diagram so typed easter-egg codes are heard. (Pointer focus: no focus
             // rectangle drawn around anything just because the window was activated.)
             if (e.WindowActivationState != WindowActivationState.Deactivated && !OverlayOpen && !WelcomeOpen)
@@ -156,7 +166,7 @@ public sealed partial class MainWindow : Window
     {
         FlowCanvas.Focus(FocusState.Pointer);
         var p = e.GetCurrentPoint(FlowCanvas).Position;
-        if (_flow.HitCore(new System.Numerics.Vector2((float)p.X, (float)p.Y))) _eggs.OnCoreClick();
+        if (_settings.View == PowerViewKind.PowerFlow && _flow.HitCore(new System.Numerics.Vector2((float)p.X, (float)p.Y))) _eggs.OnCoreClick();
     }
 
     private readonly Queue<string> _toastQueue = new();
@@ -253,10 +263,15 @@ public sealed partial class MainWindow : Window
     private void OnSnapshot(PowerSnapshot s)
     {
         _flow.SetSnapshot(s);
+        _rig?.SetSnapshot(s);
+        _xray?.SetSnapshot(s);
         DispatcherQueue.TryEnqueue(() => CrashLog.Guard(() =>
         {
             _latest = s;
             _tray?.Update(s);
+            UpdateFrameRate(); // plugging in or unplugging changes it
+            if (_settings.View == PowerViewKind.Simple) Simple.Update(s);
+            if (WelcomeOpen) TellWelcomeAboutDevice(); // the first reading shows whether this is a desktop
             ViewModel.Update(s);
             _history.Add(s);
             ChartCanvas.Invalidate();
@@ -300,20 +315,25 @@ public sealed partial class MainWindow : Window
     }
 
     private void FlowCanvas_CreateResources(CanvasControl sender, CanvasCreateResourcesEventArgs args)
-        => _flow.CreateResources(sender);
+    {
+        _flow.CreateResources(sender);
+        _rig?.CreateResources(sender);
+        _xray?.CreateResources(sender);
+    }
 
     private void FlowCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args) => CrashLog.Guard(() =>
     {
+        if (_closing) return; // a frame still queued while the window closes: its resources are going away
         var now = _clock.Elapsed;
         float dt = (float)(now - _lastFrame).TotalSeconds;
         _lastFrame = now;
-        _flow.Draw(args.DrawingSession, sender, sender.Size, dt);
+        ActiveView.Draw(args.DrawingSession, sender, sender.Size, dt);
         _frames++;
         _drawMs += (_clock.Elapsed - now).TotalMilliseconds;
     }, "Drawing the power-flow diagram");
 
     private void ChartCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
-        => CrashLog.Guard(() => _history.Draw(args.DrawingSession, sender, sender.Size), "Drawing the history chart");
+        => CrashLog.Guard(() => { if (!_closing) _history.Draw(args.DrawingSession, sender, sender.Size); }, "Drawing the history chart");
 
     private void ChargerRatingBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
@@ -323,6 +343,14 @@ public sealed partial class MainWindow : Window
     }
 
     // ------------------------------------------------------------------ live watts in the taskbar
+
+    private void SmoothAnimationToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        _settings.SmoothAnimation = SmoothAnimationToggle.IsOn;
+        _settings.Save();
+        UpdateFrameRate();
+    }
 
     private void TrayWattsToggle_Toggled(object sender, RoutedEventArgs e)
     {
@@ -451,7 +479,11 @@ public sealed partial class MainWindow : Window
                 b.FullWh is { } full ? $"Holds {full:0.#} Wh now · {full / design * 100:0} % health" : null));
 
         DevicePanel.Children.Clear();
-        foreach (var group in items.GroupBy(i => i.Label))
+        DevicePanel2.Children.Clear();
+        var groups = items.GroupBy(i => i.Label).ToList();
+        // Two columns: the first half of the groups (by number of lines) on the left, the rest on the right.
+        int lines = groups.Sum(g => g.Count()), leftLines = 0;
+        foreach (var group in groups)
         {
             var panel = new StackPanel { Spacing = 1 };
             panel.Children.Add(new TextBlock
@@ -465,13 +497,25 @@ public sealed partial class MainWindow : Window
                 if (!string.IsNullOrEmpty(item.Detail))
                     panel.Children.Add(new TextBlock { Text = item.Detail, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["VoltDimBrush"] });
             }
-            DevicePanel.Children.Add(panel);
+            (leftLines < (lines + 1) / 2 ? DevicePanel : DevicePanel2).Children.Add(panel);
+            leftLines += group.Count();
         }
         DeviceLoadingText.Visibility = items.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         if (items.Count == 0) DeviceLoadingText.Text = "Couldn't read your device's details.";
     }
 
     private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}{(word.EndsWith('h') ? "es" : "s")}";
+
+    /// <summary>Shows the chosen Settings section (General, Diagram, My device, Reports).</summary>
+    private void SettingsTabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        // Can fire while the window is still being built (General starts selected), before the sections exist.
+        if (GeneralSection is null || DiagramSection is null || DeviceSection is null || ReportsSection is null) return;
+        int index = sender.Items.IndexOf(sender.SelectedItem);
+        Grid[] sections = [GeneralSection, DiagramSection, DeviceSection, ReportsSection];
+        for (int i = 0; i < sections.Length; i++)
+            sections[i].Visibility = i == Math.Max(0, index) ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OpenCrashFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -508,7 +552,7 @@ public sealed partial class MainWindow : Window
         bool show = HelpOverlay.Visibility != Visibility.Visible;
         HelpOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         // The diagram behind is hidden anyway; stop animating it while the help is open.
-        if (show) _frameTimer.Stop(); else _frameTimer.Start();
+        UpdateFrameRate();
         if (show)
         {
             Help.ShowLaptop(_hub.Status, _hub.CpuEstimateConfident);
@@ -527,7 +571,7 @@ public sealed partial class MainWindow : Window
     private void CloseHelp()
     {
         HelpOverlay.Visibility = Visibility.Collapsed;
-        if (!OverlayOpen) _frameTimer.Start();
+        UpdateFrameRate();
     }
 
     // ------------------------------------------------------------------ welcome guide
@@ -536,8 +580,23 @@ public sealed partial class MainWindow : Window
 
     private void ShowWelcome()
     {
+        TellWelcomeAboutDevice();
         WelcomeOverlay.Visibility = Visibility.Visible;
         Welcome.Start();
+    }
+
+    /// <summary>Laptop (charger) or desktop (power supply), and a smart PSU's own rating, for the guide's rating page.</summary>
+    private void TellWelcomeAboutDevice() =>
+        Welcome.SetDevice(_latest is { Battery: null }, _settings.ChargerRatingW, _latest?.Psu?.Model, _latest?.Psu?.RatingW);
+
+    /// <summary>A rating typed in the welcome guide: saved straight away, and shown in Settings too.</summary>
+    private void OnWelcomeRatingChanged(double watts)
+    {
+        _settings.ChargerRatingW = watts;
+        _settings.Save();
+        _loadingSettings = true;
+        ChargerRatingBox.Value = watts;
+        _loadingSettings = false;
     }
 
     private void ShowWelcome_Click(object sender, RoutedEventArgs e)
@@ -556,6 +615,100 @@ public sealed partial class MainWindow : Window
         }
         FlowCanvas.Focus(FocusState.Pointer);
     }
+
+    // ------------------------------------------------------------------ views
+
+    /// <summary>The drawn view for the canvas (Simple has none). Rig and X-Ray are created the first time they're chosen.</summary>
+    private IPowerView ActiveView => _settings.View switch
+    {
+        PowerViewKind.Rig => _rig ??= NewView(new RigRenderer(_eggs)),
+        PowerViewKind.XRay => _xray ??= NewView(new XRayRenderer(_eggs)),
+        _ => _flow,
+    };
+
+    private T NewView<T>(T view) where T : IPowerView
+    {
+        if (_latest is not null) view.SetSnapshot(_latest);
+        return view;
+    }
+
+    private void ViewItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<PowerViewKind>(tag, out var view))
+        {
+            _settings.View = view;
+            _settings.Save();
+            ApplyView();
+        }
+    }
+
+    /// <summary>Shows the chosen view: the canvas for the drawn ones, the Simple panel otherwise.</summary>
+    private void ApplyView()
+    {
+        var view = _settings.View;
+        ViewText.Text = view switch
+        {
+            PowerViewKind.Rig => "RIG",
+            PowerViewKind.XRay => "X-RAY",
+            PowerViewKind.Simple => "SIMPLE",
+            _ => "POWER FLOW",
+        };
+        ViewFlowItem.IsChecked = view == PowerViewKind.PowerFlow;
+        ViewRigItem.IsChecked = view == PowerViewKind.Rig;
+        ViewXRayItem.IsChecked = view == PowerViewKind.XRay;
+        ViewSimpleItem.IsChecked = view == PowerViewKind.Simple;
+
+        bool simple = view == PowerViewKind.Simple;
+        FlowCanvas.Visibility = simple ? Visibility.Collapsed : Visibility.Visible;
+        Simple.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
+        if (simple && _latest is not null) Simple.Update(_latest);
+        UpdateFrameRate();
+        if (!simple) FlowCanvas.Invalidate();
+    }
+
+    // ------------------------------------------------------------------ frame rate
+
+    /// <summary>Chooses how often the diagram is redrawn (see the intervals at the top), and starts or stops it.</summary>
+    private void UpdateFrameRate()
+    {
+        // Simple view draws nothing per frame: its bars animate on the compositor.
+        if (!_windowVisible || OverlayOpen || _settings.View == PowerViewKind.Simple)
+        {
+            _frameTimer.Stop();
+            SetPreciseTimer(false);
+            return;
+        }
+
+        bool pluggedIn = _latest?.OnAc ?? true; // desktops count as plugged in
+        TimeSpan interval;
+        if (_windowFocused && pluggedIn)
+        {
+            interval = _settings.SmoothAnimation ? SmoothFrameInterval : PluggedInFrameInterval;
+            SetPreciseTimer(true);
+        }
+        else
+        {
+            interval = _windowFocused ? BatteryFrameInterval : BackgroundFrameInterval;
+            SetPreciseTimer(false);
+        }
+
+        if (_frameTimer.Interval != interval) _frameTimer.Interval = interval;
+        if (!_frameTimer.IsRunning) _frameTimer.Start();
+    }
+
+    /// <summary>
+    /// Windows' timers normally tick every 15.6 ms, too coarse for 30 or 60 fps. A 1 ms resolution is requested only
+    /// while plugged in and in front. Since Windows 10 2004 it only affects PowerDraw's own timers.
+    /// </summary>
+    private void SetPreciseTimer(bool on)
+    {
+        if (on == _preciseTimer) return;
+        if (on) timeBeginPeriod(1); else timeEndPeriod(1);
+        _preciseTimer = on;
+    }
+
+    [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
 
     private bool OverlayOpen => HelpOverlay.Visibility == Visibility.Visible || ReportOverlay.Visibility == Visibility.Visible;
 
@@ -601,7 +754,7 @@ public sealed partial class MainWindow : Window
     {
         HelpOverlay.Visibility = Visibility.Collapsed;
         ReportOverlay.Visibility = Visibility.Visible;
-        _frameTimer.Stop();
+        UpdateFrameRate();
         Report.Show(session);
     }
 
@@ -615,7 +768,7 @@ public sealed partial class MainWindow : Window
     private void CloseReport()
     {
         ReportOverlay.Visibility = Visibility.Collapsed;
-        if (!OverlayOpen) _frameTimer.Start();
+        UpdateFrameRate();
         FlowCanvas.Focus(FocusState.Pointer);
     }
 
@@ -665,9 +818,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private bool _closing;
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        _closing = true;
         _frameTimer.Stop();
+        SetPreciseTimer(false);
         _tray?.Dispose();
         _tray = null;
         if (_recorder.IsRecording) _recorder.Stop();
@@ -678,6 +835,8 @@ public sealed partial class MainWindow : Window
         FlowCanvas.RemoveFromVisualTree();
         ChartCanvas.RemoveFromVisualTree();
         _flow.Dispose();
+        _rig?.Dispose();
+        _xray?.Dispose();
         _history.Dispose();
     }
 

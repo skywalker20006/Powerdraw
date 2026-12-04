@@ -2,6 +2,30 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **🖼️ Four views.** A new view button in the title bar switches the main picture:
+  - **Power Flow:** the orb diagram you know.
+  - **Rig:** a gaming desktop seen through its glass side panel. Energy flows along the real power cables (PSU to the GPU, CPU and motherboard, plus the cord from the wall), parts glow brighter as they draw more, the GPU fans stop when it's cool and spin up with load, and the RAM lighting slowly cycles.
+  - **X-Ray:** the inside of a gaming laptop from above, with twin fans spinning at their real speeds, copper heat pipes that glow with load, the battery pack showing its charge, the charger plugged into the side, and the screen cable at the hinge.
+  - **Simple:** the total, a one-line summary and a bar per part. It has no drawing canvas and no frame timer, and uses about half the CPU of the other views (≈ 0.35 % vs ≈ 0.7–0.8 % on an i7-13620H).
+
+  Your choice is remembered.
+
+- **🎞️ Smoother animation when plugged in.** The diagram now runs at **30 fps** when plugged in or on a desktop (it was about 18 fps), using almost no extra CPU. For buttery motion, turn on **Settings → Smooth animation (60 fps)**. It uses about twice the CPU, though still only around 1.4 % on an i7-13620H. On battery and in the background the animation stays at its light, battery-friendly rates, and it stops completely when minimized.
+- **🔌 Set your charger in the welcome guide.** The guide now asks for your charger's wattage (or, on a desktop, your power supply's) right away, so you don't have to find it in Settings. A smart power supply fills it in by itself. You can still change it any time in Settings.
+
+### 🛠️ Improved
+
+- **Settings in tabs.** Settings is split into **General, Diagram, My device and Reports**, so everything fits without scrolling.
+- **Taskbar watts now show the unit,** e.g. **40W**, with a smaller "W" so the number stays easy to read.
+
+### 🐞 Fixed
+
+- Closing PowerDraw could, rarely, show a "PowerDraw crashed" message if one last frame was drawn while the window was closing. It no longer draws once closing starts.
+
 ## v0.7.0 (2026-12-04)
 
 ### ✨ New

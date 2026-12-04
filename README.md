@@ -21,6 +21,11 @@ A live, animated power-flow monitor for Windows laptops: from the charger or bat
 ## ✨ Features
 
 - **Live power flow:** the charger and battery feed a central SYSTEM core, which feeds the CPU, GPU, platform and USB ports. Glowing particles show the direction of power, and lightning crackles harder as the watts climb.
+- **Four views,** switched from the title bar:
+  - **Power Flow:** the animated orb diagram.
+  - **Rig:** inside a gaming desktop, through its glass side panel. Energy flows along the real power cables from the PSU to the GPU, CPU and motherboard, and the fans spin with load.
+  - **X-Ray:** inside a gaming laptop, from above. Power runs from the charger and battery to the CPU, GPU, screen and fans, and the heat pipes glow with load.
+  - **Simple:** the total and a bar per part. The lightest view, at about half the CPU of the others.
 - **CPU power:** package, cores, integrated graphics and uncore, plus load and effective clock speed.
 - **GPU power** (NVIDIA and AMD Radeon): board power, temperature, load and clocks, plus power limits on NVIDIA.
 - **Battery:** charge and discharge watts, charge level, health compared with design capacity, voltage and time left.
@@ -142,7 +147,7 @@ If PowerDraw crashes, it saves a short report to `%LOCALAPPDATA%\PowerDraw\crash
 ## 🔋 Light on your battery
 
 - **Never wakes a sleeping GPU.** On hybrid-graphics laptops the graphics card (NVIDIA or AMD) powers off when idle. PowerDraw checks its power state first, and only reads it while it's already awake.
-- **Low-key animation:** about 20 fps when focused, about 13 fps in the background, and nothing at all when minimized.
+- **Low-key animation:** 30 fps when plugged in (or on a desktop), or 60 fps with **Smooth animation** on in Settings. About 18 fps on battery, about 11 fps in the background, and nothing at all when minimized. Measured on an i7-13620H, PowerDraw uses under 1 % of the CPU at 30 fps and about 1.4 % at 60 fps.
 - **No admin rights, no drivers, no internet.** PowerDraw installs nothing, never connects anywhere and collects no telemetry. Everything it saves stays in `%LOCALAPPDATA%\PowerDraw`: `settings.json`, your recordings (in `Recordings`), and a crash report if it ever crashes.
 
 ## 🥚 One more thing

@@ -2,6 +2,19 @@ using System.Text.Json;
 
 namespace PowerDraw.Model;
 
+/// <summary>The ways the main area can show the live power picture.</summary>
+public enum PowerViewKind
+{
+    /// <summary>The orb diagram.</summary>
+    PowerFlow,
+    /// <summary>A gaming desktop seen through its glass side panel.</summary>
+    Rig,
+    /// <summary>The inside of a gaming laptop, seen from above.</summary>
+    XRay,
+    /// <summary>Totals and bars: the lightest view, no drawing canvas.</summary>
+    Simple,
+}
+
 /// <summary>User settings plus the learned platform-power calibration, stored in %LOCALAPPDATA%\PowerDraw.</summary>
 public sealed class AppSettings
 {
@@ -9,6 +22,12 @@ public sealed class AppSettings
 
     /// <summary>Don't query the graphics card (NVIDIA or AMD) while Windows has it powered down (avoids waking it and wasting battery).</summary>
     public bool DontWakeGpu { get; set; } = true;
+
+    /// <summary>Which picture the main area shows (see <see cref="PowerViewKind"/>).</summary>
+    public PowerViewKind View { get; set; } = PowerViewKind.PowerFlow;
+
+    /// <summary>Animate at 60 fps instead of 30 while plugged in (or on a desktop) and in front. Off: lighter on the CPU.</summary>
+    public bool SmoothAnimation { get; set; }
 
     /// <summary>Show the total watts as an icon in the taskbar's notification area.</summary>
     public bool ShowTrayWatts { get; set; }

@@ -26,6 +26,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="146" />
             </Grid.ColumnDefinitions>
 
@@ -46,7 +47,25 @@
                 </StackPanel>
             </Grid>
 
-            <Button Grid.Column="1" x:Name="RecordButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+            <!-- View switcher: Power Flow, Rig, X-Ray, Simple. -->
+            <DropDownButton Grid.Column="1" x:Name="ViewButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                            Padding="10,6" Margin="0,0,4,0" ToolTipService.ToolTip="Change view" AutomationProperties.Name="Change view">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE8A9;" FontSize="14" Foreground="{StaticResource VoltDimBrush}" />
+                    <TextBlock x:Name="ViewText" Text="POWER FLOW" FontFamily="{StaticResource VoltFont}" FontSize="12.5" FontWeight="SemiBold"
+                               CharacterSpacing="140" Foreground="{StaticResource VoltDimBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <DropDownButton.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <RadioMenuFlyoutItem x:Name="ViewFlowItem" GroupName="View" Tag="PowerFlow" Click="ViewItem_Click" Text="Power Flow · the orb diagram" />
+                        <RadioMenuFlyoutItem x:Name="ViewRigItem" GroupName="View" Tag="Rig" Click="ViewItem_Click" Text="Rig · inside a gaming desktop" />
+                        <RadioMenuFlyoutItem x:Name="ViewXRayItem" GroupName="View" Tag="XRay" Click="ViewItem_Click" Text="X-Ray · inside a gaming laptop" />
+                        <RadioMenuFlyoutItem x:Name="ViewSimpleItem" GroupName="View" Tag="Simple" Click="ViewItem_Click" Text="Simple · numbers and bars, lightest" />
+                    </MenuFlyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
+
+            <Button Grid.Column="2" x:Name="RecordButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
                     ToolTipService.ToolTip="Record a session (e.g. while you game), then see a full report"
                     AutomationProperties.Name="Record a session" Padding="10,6" Click="RecordButton_Click">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -56,13 +75,13 @@
                 </StackPanel>
             </Button>
 
-            <Button Grid.Column="2" x:Name="HelpButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+            <Button Grid.Column="3" x:Name="HelpButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
                     ToolTipService.ToolTip="How PowerDraw measures" AutomationProperties.Name="How PowerDraw measures"
                     Padding="10,6" Click="HelpButton_Click">
                 <FontIcon Glyph="&#xE9CE;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
             </Button>
 
-            <Button Grid.Column="3" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+            <Button Grid.Column="4" x:Name="SettingsButton" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
                     ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings" Padding="10,6">
                 <FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{StaticResource VoltDimBrush}" />
                 <Button.Flyout>
@@ -76,7 +95,7 @@
                                 <Setter Property="Padding" Value="24,18,24,20" />
                             </Style>
                         </Flyout.FlyoutPresenterStyle>
-                        <Grid Width="900" ColumnSpacing="32" RowSpacing="14">
+                        <Grid Width="720" RowSpacing="14">
                             <Grid.Resources>
                                 <Style x:Key="SettingsColumnTitle" TargetType="TextBlock">
                                     <Setter Property="FontFamily" Value="{StaticResource VoltFont}" />
@@ -96,40 +115,69 @@
                                     <Setter Property="Foreground" Value="{StaticResource VoltDimBrush}" />
                                 </Style>
                             </Grid.Resources>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <!-- Header -->
-                            <Grid Grid.ColumnSpan="3">
+                            <Grid>
                                 <TextBlock Text="SETTINGS" FontFamily="{StaticResource VoltFont}" FontSize="16" FontWeight="SemiBold"
                                            CharacterSpacing="260" Foreground="{StaticResource VoltCyanBrush}" />
                                 <TextBlock x:Name="AboutText" FontSize="11.5" Foreground="{StaticResource VoltDimBrush}"
                                            HorizontalAlignment="Right" VerticalAlignment="Center" />
                             </Grid>
 
-                            <!-- Column 1: display and sensors -->
-                            <StackPanel Grid.Row="1" Spacing="16">
-                                <TextBlock Text="DISPLAY &amp; SENSORS" Style="{StaticResource SettingsColumnTitle}" />
-                                <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="2000"
+                            <!-- One section at a time, so the panel never needs scrolling. -->
+                            <SelectorBar x:Name="SettingsTabs" Grid.Row="1" SelectionChanged="SettingsTabs_SelectionChanged">
+                                <SelectorBarItem Text="General" IsSelected="True" />
+                                <SelectorBarItem Text="Diagram" />
+                                <SelectorBarItem Text="My device" />
+                                <SelectorBarItem Text="Reports" />
+                            </SelectorBar>
+
+                            <Grid x:Name="GeneralSection" Grid.Row="2" ColumnSpacing="32">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="18">
+                                    <NumberBox x:Name="ChargerRatingBox" Header="Charger rating (watts)" Minimum="15" Maximum="2000"
                                            SmallChange="5" LargeChange="20" SpinButtonPlacementMode="Inline"
                                            ValueChanged="ChargerRatingBox_ValueChanged" />
-                                <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping graphics card"
+                                    <ToggleSwitch x:Name="DontWakeGpuToggle" Header="Don't wake a sleeping graphics card"
                                               OnContent="On (saves battery)" OffContent="Off (always sample)"
                                               Toggled="DontWakeGpuToggle_Toggled" />
-                                <StackPanel Spacing="2">
+                                    <StackPanel Spacing="6">
+                                    <TextBlock Text="Welcome guide" Style="{StaticResource SettingTitle}" />
+                                    <TextBlock Style="{StaticResource SettingHint}" Text="A quick tour of what PowerDraw shows and how to use it." />
+                                    <Button Content="Show the welcome guide" Click="ShowWelcome_Click" />
+                                </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="18">
+                                    <StackPanel Spacing="2">
+                                    <ToggleSwitch x:Name="SmoothAnimationToggle" Header="Smooth animation (60 fps)"
+                                                  OnContent="On · 60 fps" OffContent="Off · 30 fps" Toggled="SmoothAnimationToggle_Toggled" />
+                                    <TextBlock Style="{StaticResource SettingHint}"
+                                               Text="When plugged in (or on a desktop), the diagram runs at 30 fps. 60 fps is smoother but uses about twice the CPU, though still only around 1.5 % of a typical CPU. On battery it stays at about 18 fps to save power." />
+                                </StackPanel>
+                                    <StackPanel Spacing="2">
                                     <ToggleSwitch x:Name="TrayWattsToggle" Header="Live watts in the taskbar"
                                                   OnContent="On" OffContent="Off" Toggled="TrayWattsToggle_Toggled" />
                                     <TextBlock Style="{StaticResource SettingHint}"
                                                Text="Shows the total watts next to the clock, even while PowerDraw is minimized. Hover for details, click to open. On Windows 11, you may need to allow it under Settings → Personalization → Taskbar → Other system tray icons." />
                                 </StackPanel>
-                                <StackPanel Spacing="2">
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid x:Name="DiagramSection" Grid.Row="2" ColumnSpacing="32" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="18">
+                                    <StackPanel Spacing="2">
                                     <TextBlock Text="Show in diagram" Style="{StaticResource SettingTitle}" />
                                     <TextBlock Style="{StaticResource SettingHint}"
                                                Text="Hiding a circle only removes it from the diagram. Its watts still count towards the totals." />
@@ -138,36 +186,41 @@
                                     <CheckBox x:Name="ShowUsbPortsBox" Content="USB ports (estimate)" Click="ShowCircle_Click"
                                               ToolTipService.ToolTip="Windows can't measure power going out of the USB ports, so this is worked out from the extra battery drain when a device is plugged in." />
                                 </StackPanel>
-                                <StackPanel Spacing="6">
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="18">
+                                    <StackPanel Spacing="6">
                                     <TextBlock Text="Platform calibration" Style="{StaticResource SettingTitle}" />
                                     <TextBlock Style="{StaticResource SettingHint}"
                                                Text="On AC, charger output is estimated as CPU + GPU + platform. The platform figure (screen, SSD, RAM, fans…) is learned automatically whenever you run on battery." />
                                     <Button Content="Reset calibration" Click="ResetCalibration_Click" />
                                 </StackPanel>
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="Welcome guide" Style="{StaticResource SettingTitle}" />
-                                    <TextBlock Style="{StaticResource SettingHint}" Text="A quick tour of what PowerDraw shows and how to use it." />
-                                    <Button Content="Show the welcome guide" Click="ShowWelcome_Click" />
                                 </StackPanel>
-                            </StackPanel>
+                            </Grid>
 
-                            <!-- Column 2: about my device -->
-                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="12">
-                                <TextBlock Text="ABOUT MY DEVICE" Style="{StaticResource SettingsColumnTitle}" />
+                            <Grid x:Name="DeviceSection" Grid.Row="2" ColumnSpacing="32" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="DeviceLoadingText" Text="Checking your device…" Style="{StaticResource SettingHint}" />
                                 <StackPanel x:Name="DevicePanel" Spacing="12" />
-                            </StackPanel>
-
-                            <!-- Column 3: reports and recordings -->
-                            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="18">
-                                <TextBlock Text="REPORTS &amp; RECORDINGS" Style="{StaticResource SettingsColumnTitle}" />
-                                <StackPanel Spacing="4">
+                                <StackPanel x:Name="DevicePanel2" Grid.Column="1" Spacing="12" />
+                            </Grid>
+                            <Grid x:Name="ReportsSection" Grid.Row="2" ColumnSpacing="32" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="18">
+                                    <StackPanel Spacing="4">
                                     <TextBlock Text="Recordings" Style="{StaticResource SettingTitle}" />
                                     <TextBlock x:Name="RecordingsText" Style="{StaticResource SettingHint}" />
                                     <StackPanel x:Name="RecordingsList" />
                                     <Button Content="Open recordings folder" Click="OpenRecordingsFolder_Click" Margin="0,4,0,0" />
                                 </StackPanel>
-                                <StackPanel Spacing="4">
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="18">
+                                    <StackPanel Spacing="4">
                                     <TextBlock Text="Hardware report" Style="{StaticResource SettingTitle}" />
                                     <TextBlock Style="{StaticResource SettingHint}"
                                                Text="Testing PowerDraw for the developer? This saves a list of what your laptop can and can't measure, to send to them. Nothing personal is included." />
@@ -175,13 +228,15 @@
                                     <TextBlock x:Name="HardwareReportText" TextWrapping="Wrap" FontSize="12" Visibility="Collapsed"
                                                Foreground="{StaticResource VoltCyanBrush}" />
                                 </StackPanel>
-                                <StackPanel Spacing="4">
+                                    <StackPanel Spacing="4">
                                     <TextBlock Text="Crash reports" Style="{StaticResource SettingTitle}" />
                                     <TextBlock x:Name="CrashReportsText" Style="{StaticResource SettingHint}" />
                                     <StackPanel x:Name="CrashReportsList" />
                                     <Button Content="Open crash reports folder" Click="OpenCrashFolder_Click" Margin="0,4,0,0" />
                                 </StackPanel>
-                            </StackPanel>
+                                </StackPanel>
+                            </Grid>
+
                         </Grid>
                     </Flyout>
                 </Button.Flyout>
@@ -199,6 +254,9 @@
             CreateResources="FlowCanvas_CreateResources"
             Draw="FlowCanvas_Draw"
             PointerPressed="FlowCanvas_PointerPressed" />
+
+        <!-- Simple view: replaces the canvas when chosen (see ApplyView). -->
+        <views:SimpleView x:Name="Simple" Grid.Row="1" Visibility="Collapsed" />
 
         <!-- Small pop-up messages (easter eggs) -->
         <Border x:Name="ToastHost" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"

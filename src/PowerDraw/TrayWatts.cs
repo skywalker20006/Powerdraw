@@ -132,16 +132,8 @@ internal sealed class TrayWatts : IDisposable
             using (var ds = target.CreateDrawingSession())
             {
                 ds.Clear(Color.FromArgb(0, 0, 0, 0));
-                float fontSize = size * (text.Length <= 2 ? 0.92f : text.Length == 3 ? 0.70f : 0.56f);
-                using var format = new CanvasTextFormat
-                {
-                    FontFamily = "Bahnschrift", FontSize = fontSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    FontStretch = Windows.UI.Text.FontStretch.Condensed,
-                    HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
-                    WordWrapping = CanvasWordWrapping.NoWrap,
-                };
                 ds.TextAntialiasing = CanvasTextAntialiasing.Grayscale;
-                ds.DrawText(text, new Windows.Foundation.Rect(-2, 0, size + 4, size), color, format);
+                DrawNumberWithUnit(ds, device, text, size, color);
             }
             return CreateIcon(target.GetPixelBytes(), size);
         }
@@ -150,6 +142,50 @@ internal sealed class TrayWatts : IDisposable
             return IntPtr.Zero;
         }
     }
+
+    /// <summary>
+    /// Draws e.g. "40" with a smaller "W" on the same baseline ("40W"), as large as fits the icon, centred on the ink
+    /// (the shapes actually drawn) rather than on the text boxes, so it uses every pixel of a tiny tray icon.
+    /// </summary>
+    private static void DrawNumberWithUnit(CanvasDrawingSession ds, CanvasDevice device, string number, int size, Color color)
+    {
+        const float UnitScale = 0.58f, Gap = 0.5f;
+        float fontSize = size * 1.05f;
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            using var numberFormat = Format(fontSize);
+            using var unitFormat = Format(fontSize * UnitScale);
+            using var numberLayout = new CanvasTextLayout(device, number, numberFormat, 1000, 1000);
+            using var unitLayout = new CanvasTextLayout(device, "W", unitFormat, 1000, 1000);
+            var n = numberLayout.DrawBounds;
+            var u = unitLayout.DrawBounds;
+            float width = (float)(n.Width + Gap + u.Width);
+            float height = (float)n.Height;
+            float scale = Math.Min((size - 0.5f) / width, (size - 1f) / height);
+            if (scale < 0.99f && attempt < 3)
+            {
+                fontSize *= scale; // too big: shrink and measure again
+                continue;
+            }
+
+            // Centre the ink; put the W on the number's baseline.
+            float x = (float)((size - width) / 2 - n.X);
+            float y = (float)(size / 2.0 - (n.Y + n.Height / 2));
+            float baselineNumber = numberLayout.LineMetrics[0].Baseline;
+            float baselineUnit = unitLayout.LineMetrics[0].Baseline;
+            float unitX = (float)(x + n.X + n.Width + Gap - u.X);
+            float unitY = y + baselineNumber - baselineUnit;
+            ds.DrawTextLayout(numberLayout, x, y, color);
+            ds.DrawTextLayout(unitLayout, unitX, unitY, color);
+            return;
+        }
+    }
+
+    private static CanvasTextFormat Format(float fontSize) => new()
+    {
+        FontFamily = "Bahnschrift", FontSize = fontSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        FontStretch = Windows.UI.Text.FontStretch.Condensed, WordWrapping = CanvasWordWrapping.NoWrap,
+    };
 
     /// <summary>A 32-bit icon from premultiplied BGRA pixels (converted to the straight alpha icons use).</summary>
     private static unsafe IntPtr CreateIcon(byte[] bgra, int size)

@@ -130,7 +130,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Text="Battery-friendly by design" />
                             <TextBlock Style="{StaticResource CardText}"
-                                       Text="Sensors are read once a second. The graphics card is only asked for readings while it's already awake. PowerDraw checks its power state first, so it never wakes a sleeping GPU. The animation runs at about 20 fps when focused, about 13 fps in the background, and stops when minimized or while this page is open." />
+                                       Text="Sensors are read once a second. The graphics card is only asked for readings while it's already awake. PowerDraw checks its power state first, so it never wakes a sleeping GPU. The animation runs at 30 fps when plugged in (60 fps with Smooth animation on in Settings), about 18 fps on battery and about 11 fps in the background, and stops when minimized or while this page is open." />
                         </StackPanel>
                     </Border>
 

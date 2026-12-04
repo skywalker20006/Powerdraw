@@ -42,6 +42,7 @@ internal sealed class HistoryRenderer : IDisposable
 
     public void Draw(CanvasDrawingSession ds, ICanvasResourceCreator rc, Size size)
     {
+        if (_disposed) return; // a frame queued just before the window closed
         _blur ??= new GaussianBlurEffect { BlurAmount = 5f, BorderMode = EffectBorderMode.Soft };
         _axisFmt ??= new CanvasTextFormat { FontFamily = "Bahnschrift", FontSize = 11, HorizontalAlignment = CanvasHorizontalAlignment.Right, VerticalAlignment = CanvasVerticalAlignment.Center };
         _legendFmt ??= new CanvasTextFormat { FontFamily = "Bahnschrift", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
@@ -150,8 +151,11 @@ internal sealed class HistoryRenderer : IDisposable
 
     private static double NiceCeiling(double v) => Math.Ceiling(v / NiceStep(v / 4)) * NiceStep(v / 4);
 
+    private bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         _blur?.Dispose();
         _axisFmt?.Dispose();
         _legendFmt?.Dispose();
