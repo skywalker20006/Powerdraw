@@ -2,7 +2,7 @@
 
 Each release's notes on GitHub come from its section below.
 
-## Unreleased
+## v0.8.0 (2026-12-05)
 
 ### ✨ New
 
