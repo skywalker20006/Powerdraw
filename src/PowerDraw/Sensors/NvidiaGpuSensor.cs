@@ -6,15 +6,20 @@ namespace PowerDraw.Sensors;
 /// <summary>
 /// NVIDIA GPU power, limits, temperature, load and clocks via NVML (nvml.dll, installed with the NVIDIA driver).
 ///
-/// On hybrid-graphics laptops the discrete GPU powers off when idle. Talking to NVML can wake it and keep it
-/// awake, which wastes battery, so this sensor:
-///  * checks the GPU's power state through Plug and Play first (doesn't wake it) and skips NVML while it sleeps;
+/// On hybrid-graphics laptops the discrete GPU powers off when idle. Every NVML call made while it sleeps wakes it
+/// for about a second, nvmlShutdown included (measured on an RTX 4070 laptop); an open NVML session that isn't
+/// being called doesn't. Waking it every second costs ~20 W on battery, so this sensor:
+///  * checks the GPU's power state through Plug and Play first (doesn't wake it) and makes no NVML call while it sleeps;
+///  * only starts reading once the GPU has stayed awake a few seconds, i.e. something else is using it. Brief wakes
+///    (Windows checking on it, an app listing the GPUs) are over before then, and reading during one would extend it;
+///  * keeps the NVML session open instead of closing it when the GPU sleeps, since closing it wakes the GPU again;
 ///  * stops sampling for a while after the GPU has been idle for a few seconds, giving it a chance to sleep.
 /// </summary>
 internal sealed unsafe class NvidiaGpuSensor : IDisposable
 {
     private const int NVML_SUCCESS = 0;
     private const int IdleSamplesBeforeBackoff = 5;
+    private const int AwakeSamplesBeforeReading = 3;
     private static readonly TimeSpan BackoffDuration = TimeSpan.FromSeconds(20);
 
     private IntPtr _lib;
@@ -23,6 +28,7 @@ internal sealed unsafe class NvidiaGpuSensor : IDisposable
     private string _name = "NVIDIA GPU";
     private double? _maxLimitW;
     private int _idleSamples;
+    private int _awakeSamples;
     private DateTime _backoffUntil = DateTime.MinValue;
     private GpuReading? _last;
 
@@ -55,8 +61,9 @@ internal sealed unsafe class NvidiaGpuSensor : IDisposable
 
         if (dontWake && asleep)
         {
-            Shutdown();
+            // No Shutdown() here: nvmlShutdown would wake the GPU we're trying to leave alone.
             _idleSamples = 0;
+            _awakeSamples = 0;
             _backoffUntil = DateTime.MinValue;
             return _last = new GpuReading(_name, false, 0, _last?.LimitW, _maxLimitW, null, 0, null, null, "Asleep · powered off");
         }
@@ -66,6 +73,13 @@ internal sealed unsafe class NvidiaGpuSensor : IDisposable
             // Idle and giving the GPU a chance to power down; keep showing the last idle values.
             var l = _last;
             return new GpuReading(_name, true, l?.PowerW, l?.LimitW, _maxLimitW, l?.TemperatureC, 0, null, null, "Idle · letting it sleep");
+        }
+
+        if (dontWake && ++_awakeSamples < AwakeSamplesBeforeReading)
+        {
+            // Just woke up. Wait to see whether something is really using it or it's about to drop back to sleep.
+            var l = _last;
+            return new GpuReading(_name, true, l?.PowerW, l?.LimitW, _maxLimitW, l?.TemperatureC, 0, null, null, "Waking up");
         }
 
         if (!EnsureInitialized()) return new GpuReading(_name, !asleep, null, null, null, null, null, null, null, "NVML unavailable");
@@ -98,9 +112,9 @@ internal sealed unsafe class NvidiaGpuSensor : IDisposable
         {
             if (++_idleSamples >= IdleSamplesBeforeBackoff)
             {
+                // Stop calling NVML; the session stays open (closing it would wake the GPU once more).
                 _idleSamples = 0;
                 _backoffUntil = DateTime.UtcNow + BackoffDuration;
-                Shutdown();
             }
         }
         else

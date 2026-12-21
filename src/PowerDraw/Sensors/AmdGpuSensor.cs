@@ -30,11 +30,13 @@ internal sealed unsafe class AmdGpuSensor : IDisposable
         TempHotspot = 27, GfxPower = 30, TempCpu = 32, CpuPower = 33, ClkCpu = 34, BoardPower = 73;
 
     private const int IdleSamplesBeforeBackoff = 5;
+    private const int AwakeSamplesBeforeReading = 3; // see NvidiaGpuSensor: don't extend brief wakes
     private static readonly TimeSpan BackoffDuration = TimeSpan.FromSeconds(20);
 
     private IntPtr _lib, _context;
     private IntPtr _pmlog;
     private int _idleSamples;
+    private int _awakeSamples;
     private DateTime _backoffUntil = DateTime.MinValue;
     private GpuReading? _last;
 
@@ -77,6 +79,7 @@ internal sealed unsafe class AmdGpuSensor : IDisposable
         if (dontWake && asleep)
         {
             _idleSamples = 0;
+            _awakeSamples = 0;
             _backoffUntil = DateTime.MinValue;
             return _last = new GpuReading(card.Name, false, 0, null, null, null, 0, null, null, "Asleep · powered off");
         }
@@ -85,6 +88,12 @@ internal sealed unsafe class AmdGpuSensor : IDisposable
         {
             var l = _last;
             return new GpuReading(card.Name, true, l?.PowerW, null, null, l?.TemperatureC, 0, null, null, "Idle · letting it sleep");
+        }
+
+        if (dontWake && ++_awakeSamples < AwakeSamplesBeforeReading)
+        {
+            var l = _last;
+            return new GpuReading(card.Name, true, l?.PowerW, null, null, l?.TemperatureC, 0, null, null, "Waking up");
         }
 
         var s = Query(card.Index);
