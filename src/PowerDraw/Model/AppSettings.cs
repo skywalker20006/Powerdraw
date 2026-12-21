@@ -15,6 +15,18 @@ public enum PowerViewKind
     Simple,
 }
 
+/// <summary>
+/// The window's normal (not maximized) position and size in screen pixels, and whether it was maximized.
+/// </summary>
+public sealed class WindowPlacement
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool Maximized { get; set; }
+}
+
 /// <summary>User settings plus the learned platform-power calibration, stored in %LOCALAPPDATA%\PowerDraw.</summary>
 public sealed class AppSettings
 {
@@ -67,6 +79,9 @@ public sealed class AppSettings
 
     /// <summary>Typical watts each external USB device (by Windows container ID) was seen drawing on battery.</summary>
     public Dictionary<string, double> PortLearnedW { get; set; } = new();
+
+    /// <summary>Where the window was when PowerDraw was last closed, to reopen it there. Null: centred at the default size.</summary>
+    public WindowPlacement? Window { get; set; }
 
     private static string FolderPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PowerDraw");

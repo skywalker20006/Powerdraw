@@ -107,17 +107,8 @@ public sealed partial class HelpPanel : UserControl
             _ => ("NOT AVAILABLE", Palette.Dim),
         };
         var title = new TextBlock { Text = name, FontSize = 13, Foreground = new SolidColorBrush(Palette.Text), VerticalAlignment = VerticalAlignment.Center };
-        var chip = new Border
-        {
-            CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 2, 10, 3),
-            BorderBrush = new SolidColorBrush(color), Background = new SolidColorBrush(color.WithAlpha(0.12f)),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = label, FontFamily = VoltFont, FontSize = 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = 140,
-                Foreground = new SolidColorBrush(color),
-            },
-        };
+        var chip = Badge(label, color);
+        chip.VerticalAlignment = VerticalAlignment.Center;
         var text = new TextBlock
         {
             Text = detail, FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xA9, 0xBE, 0xD6)),
@@ -323,21 +314,34 @@ public sealed partial class HelpPanel : UserControl
 
     private static StackPanel TypeChip(string label, string note, Color color)
     {
-        var chip = new Border
+        var panel = new StackPanel { Spacing = 4, Width = 260 };
+        panel.Children.Add(Badge(label, color));
+        panel.Children.Add(new TextBlock { Text = note, FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim) });
+        return panel;
+    }
+
+    // Letter spacing of the badge text, in 1/1000 em. It's added after every letter, the last one too.
+    private const int BadgeLetterSpacing = 150;
+    private const double BadgeFontSize = 11;
+
+    /// <summary>A MEASURED / ESTIMATED pill with its label centred on the letters themselves.</summary>
+    private static Border Badge(string label, Color color)
+    {
+        // Tight line bounds: the text box hugs the capitals instead of leaving room for descenders below them,
+        // which made the all-caps label sit high. The space letter spacing leaves after the last letter is taken
+        // off the right padding, so the label isn't pushed left.
+        double trailing = BadgeLetterSpacing / 1000.0 * BadgeFontSize;
+        return new Border
         {
-            CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 2, 10, 3),
+            CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 6, 10 - trailing, 6),
             BorderBrush = new SolidColorBrush(color), Background = new SolidColorBrush(color.WithAlpha(0.12f)),
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = new TextBlock
             {
-                Text = label, FontFamily = VoltFont, FontSize = 11, FontWeight = FontWeights.SemiBold, CharacterSpacing = 160,
-                Foreground = new SolidColorBrush(color),
+                Text = label, FontFamily = VoltFont, FontSize = BadgeFontSize, FontWeight = FontWeights.SemiBold,
+                CharacterSpacing = BadgeLetterSpacing, TextLineBounds = TextLineBounds.Tight, Foreground = new SolidColorBrush(color),
             },
         };
-        var panel = new StackPanel { Spacing = 4, Width = 260 };
-        panel.Children.Add(chip);
-        panel.Children.Add(new TextBlock { Text = note, FontSize = 12, Foreground = new SolidColorBrush(Palette.Dim) });
-        return panel;
     }
 
     private static void Arrow(Canvas c, Point a, Point b, Color color, bool dashed)

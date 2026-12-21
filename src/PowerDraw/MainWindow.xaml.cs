@@ -246,18 +246,66 @@ public sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "PowerDraw.ico");
         if (File.Exists(icon)) appWindow.SetIcon(icon);
 
-        // Size the window for the current display scale and centre it.
         double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
-        var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        int width = Math.Min((int)(1440 * scale), area.Width);
-        int height = Math.Min((int)(900 * scale), area.Height);
-        appWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
-
         if (appWindow.Presenter is OverlappedPresenter p)
         {
             p.PreferredMinimumWidth = (int)(1100 * scale);
             p.PreferredMinimumHeight = (int)(700 * scale);
         }
+
+        // Reopen where it was last closed, if that's still on a screen; otherwise size it for the display and centre it.
+        if (_settings.Window is { Width: > 0, Height: > 0 } w && SavedBoundsOnScreen(w) is { } saved)
+        {
+            appWindow.MoveAndResize(saved);
+            if (w.Maximized && appWindow.Presenter is OverlappedPresenter op) op.Maximize();
+        }
+        else
+        {
+            var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            int width = Math.Min((int)(1440 * scale), area.Width);
+            int height = Math.Min((int)(900 * scale), area.Height);
+            appWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        }
+
+        // Keep track of the normal (not maximized or minimized) bounds, which is what gets saved on close.
+        _normalBounds = new RectInt32(appWindow.Position.X, appWindow.Position.Y, appWindow.Size.Width, appWindow.Size.Height);
+        appWindow.Changed += (sender, e) =>
+        {
+            if (!(e.DidPositionChange || e.DidSizeChange || e.DidPresenterChange)) return;
+            if (sender.Presenter is not OverlappedPresenter op) return;
+            if (op.State == OverlappedPresenterState.Restored)
+                _normalBounds = new RectInt32(sender.Position.X, sender.Position.Y, sender.Size.Width, sender.Size.Height);
+            if (op.State != OverlappedPresenterState.Minimized) _maximized = op.State == OverlappedPresenterState.Maximized;
+        };
+    }
+
+    private RectInt32 _normalBounds;
+    private bool _maximized;
+
+    /// <summary>
+    /// The saved window bounds, moved and shrunk to fit inside the screen they're on. Null if they aren't on any
+    /// screen now (e.g. the monitor it was on has been unplugged).
+    /// </summary>
+    private static RectInt32? SavedBoundsOnScreen(WindowPlacement w)
+    {
+        var bounds = new RectInt32(w.X, w.Y, w.Width, w.Height);
+        var display = DisplayArea.GetFromRect(bounds, DisplayAreaFallback.None);
+        if (display is null) return null;
+        var area = display.WorkArea;
+        int width = Math.Min(w.Width, area.Width);
+        int height = Math.Min(w.Height, area.Height);
+        int x = Math.Clamp(w.X, area.X, area.X + area.Width - width);
+        int y = Math.Clamp(w.Y, area.Y, area.Y + area.Height - height);
+        return new RectInt32(x, y, width, height);
+    }
+
+    private void SaveWindowPlacement()
+    {
+        if (_normalBounds.Width <= 0 || _normalBounds.Height <= 0) return;
+        _settings.Window = new WindowPlacement
+        {
+            X = _normalBounds.X, Y = _normalBounds.Y, Width = _normalBounds.Width, Height = _normalBounds.Height, Maximized = _maximized,
+        };
     }
 
     private void OnSnapshot(PowerSnapshot s)
@@ -931,6 +979,7 @@ public sealed partial class MainWindow : Window
         _recorder.Dispose();
         _hub.SnapshotReady -= OnSnapshot;
         _hub.Dispose();
+        SaveWindowPlacement();
         _settings.Save();
         FlowCanvas.RemoveFromVisualTree();
         ChartCanvas.RemoveFromVisualTree();

@@ -2,6 +2,13 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### 🛠️ Improved
+
+- **PowerDraw remembers its window.** It reopens at the size and position you left it, and maximized if it was. If that spot is no longer on a screen (say the monitor it was on is unplugged), it opens centred instead.
+- **Neater MEASURED / ESTIMATED badges** in *How PowerDraw measures*: the label is now centred in the badge, where it used to sit slightly high.
+
 ## v0.8.1 (2026-12-22)
 
 ### ✨ New
