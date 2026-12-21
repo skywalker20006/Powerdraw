@@ -35,6 +35,12 @@ internal sealed class FlowRenderer : IPowerView
     private PowerSnapshot? _snapshot;
     private float _time;
 
+    // Before the first reading (about a second after launch) the circles show glowing placeholder bars instead of
+    // 0.0; then the numbers fade in over RevealSeconds while the bars fade out.
+    private const float RevealSeconds = 0.4f;
+    private bool _loading = true;
+    private float _reveal, _canvasW;
+
     private readonly Smoothed _charger = new(), _battery = new(), _cpu = new(), _gpu = new(), _platform = new(), _system = new(), _soc = new(),
         _screen = new(), _fans = new(), _portsW = new();
     private Smoothed[]? _smoothedAll;
@@ -153,6 +159,9 @@ internal sealed class FlowRenderer : IPowerView
         }
 
         var s = Volatile.Read(ref _snapshot);
+        _loading = s is null;
+        if (!_loading && _reveal < 1) _reveal = Math.Min(1, _reveal + dt / RevealSeconds);
+        _canvasW = w;
         UpdateTargets(s, dt);
 
         var nodes = Layout(s, w, h);
@@ -507,7 +516,7 @@ internal sealed class FlowRenderer : IPowerView
             Label = _eggs.SixGodActive ? "6 GOD" : "SYSTEM",
             Value = _system.Value, Fraction = (float)Math.Clamp(_system.Value / (s?.ChargerRatingW ?? 240), 0, 1),
             // The owl perches where this label normally sits, so it steps aside in 6 GOD mode.
-            Sub = _eggs.SixGodActive ? "" : s is null ? "STARTING" : s.SystemMeasured ? "MEASURED" : "ESTIMATED",
+            Sub = _eggs.SixGodActive ? "" : s is null ? "READING SENSORS" : s.SystemMeasured ? "MEASURED" : "ESTIMATED",
             Color = _eggs.SixGodActive ? Palette.Gold : Palette.Charger,
         };
 
@@ -516,9 +525,10 @@ internal sealed class FlowRenderer : IPowerView
         {
             Kind = NodeKind.Charger, Pos = new(w * 0.13f, hasBattery ? h * 0.30f : h * 0.52f), R = r, Visible = true,
             // A desktop has a power supply rather than a charger; a smart one measures its own output.
-            Label = $"{(hasBattery ? "CHARGER" : "POWER SUPPLY")} · {ratingW.ToString("0", Inv)} W",
+            // The rating and whether it's plugged in aren't known until the first reading.
+            Label = s is null ? "CHARGER" : $"{(hasBattery ? "CHARGER" : "POWER SUPPLY")} · {ratingW.ToString("0", Inv)} W",
             Value = _charger.Value, Fraction = _charger.Value / Math.Max(1, ratingW),
-            Sub = !onAc ? "UNPLUGGED" : s?.ChargerAdequate == false ? "TOO WEAK"
+            Sub = s is null ? "" : !onAc ? "UNPLUGGED" : s.ChargerAdequate == false ? "TOO WEAK"
                 : s?.Psu is { } psu ? (psu.InputW is { } wall ? $"≈ {wall.ToString("0", Inv)} W FROM WALL" : "MEASURED")
                 : $"{Math.Max(0, ratingW - _charger.Value).ToString("0", Inv)} W SPARE · EST",
             Color = onAc ? Palette.Charger : Palette.Dim, Dimmed = !onAc,
@@ -1152,23 +1162,45 @@ internal sealed class FlowRenderer : IPowerView
 
     private void DrawValue(CanvasDrawingSession ds, Node n, Color color, bool glowPass)
     {
-        string text = n.NoValue ? "—" : FormatW(n.Kind == NodeKind.Battery ? n.Signed : n.Value, n.Kind == NodeKind.Battery);
         var fmt = n.Kind switch
         {
             NodeKind.Hub => _hubValueFmt!,
             NodeKind.Screen or NodeKind.Fans or NodeKind.Ports => _satValueFmt!,
             _ => _valueFmt!,
         };
+        var center = n.Pos + new Vector2(0, -n.R * 0.06f);
+        if (_reveal < 1) DrawPlaceholder(ds, n, center, fmt.FontSize, color, glowPass, 1 - _reveal);
+        if (_loading) return;
+
+        string text = n.NoValue ? "—" : FormatW(n.Kind == NodeKind.Battery ? n.Signed : n.Value, n.Kind == NodeKind.Battery);
         var c = glowPass ? color.WithAlpha(n.Dimmed ? 0.2f : 0.75f) : (n.Dimmed ? Palette.Dim : Palette.Text);
-        DrawCentered(ds, text, n.Pos + new Vector2(0, -n.R * 0.06f), fmt, c);
+        DrawCentered(ds, text, center, fmt, Faded(c, _reveal));
     }
+
+    /// <summary>
+    /// The loading placeholder where a number will be: a rounded bar in the circle's colour, brightened by a soft
+    /// highlight that sweeps across the whole diagram from left to right.
+    /// </summary>
+    private void DrawPlaceholder(CanvasDrawingSession ds, Node n, Vector2 center, float fontSize, Color color, bool glowPass, float opacity)
+    {
+        float width = n.R * (n.Kind == NodeKind.Hub ? 0.95f : 0.85f);
+        float height = Math.Max(6f, fontSize * 0.42f);
+        float sweepX = ((_time * 0.55f) % 1.4f - 0.2f) * Math.Max(1, _canvasW);
+        float d = (center.X - sweepX) / Math.Max(1, _canvasW * 0.14f);
+        float highlight = MathF.Exp(-d * d);
+        float alpha = (glowPass ? 0.10f + 0.45f * highlight : 0.16f + 0.34f * highlight) * opacity;
+        ds.FillRoundedRectangle(new Rect(center.X - width / 2, center.Y - height / 2, width, height), height / 2, height / 2, color.WithAlpha(alpha));
+    }
+
+    private static Color Faded(Color c, float k) => k >= 1 ? c : Color.FromArgb((byte)(c.A * Math.Clamp(k, 0, 1)), c.R, c.G, c.B);
 
     private void DrawLabels(CanvasDrawingSession ds, Node n)
     {
         DrawValue(ds, n, n.Color, glowPass: false);
         bool satellite = n.Kind is NodeKind.Screen or NodeKind.Fans or NodeKind.Ports;
-        DrawCentered(ds, "W", n.Pos + new Vector2(0, n.R * (satellite ? 0.45f : 0.38f)), satellite ? _subFmt! : _unitFmt!,
-            n.Color.WithAlpha(n.Dimmed ? 0.4f : 0.85f));
+        if (!_loading)
+            DrawCentered(ds, "W", n.Pos + new Vector2(0, n.R * (satellite ? 0.45f : 0.38f)), satellite ? _subFmt! : _unitFmt!,
+                Faded(n.Color.WithAlpha(n.Dimmed ? 0.4f : 0.85f), _reveal));
 
         if (n.Kind == NodeKind.Ports)
         {

@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Shapes;
 using PowerDraw.Model;
 using PowerDraw.Rendering;
 using Windows.UI;
+using Colors = Microsoft.UI.Colors;
 
 namespace PowerDraw.Views;
 
@@ -81,7 +82,11 @@ public sealed class SimpleView : UserControl
         parts.Children.Add((_gpu = MakeRow("GPU", Palette.Gpu)).Root);
         parts.Children.Add((_screen = MakeRow("Screen", Palette.Screen)).Root);
         parts.Children.Add((_fans = MakeRow("Fans", Palette.Fans)).Root);
-        parts.Children.Add((_other = MakeRow("Rest of the PC", Palette.Platform)).Root);
+        parts.Children.Add((_other = MakeRow("Rest of the PC", Palette.Platform,
+            "Everything not listed above: memory, the SSD, Wi-Fi, speakers, keyboard lighting, the motherboard's chips, " +
+            "and the power lost converting voltages inside the PC.\n\n" +
+            "Windows can't measure these one by one. On battery, this is what's left of the measured total after the parts " +
+            "above. Plugged in, it's estimated from what PowerDraw learned while on battery.")).Root);
         parts.Children.Add((_usb = MakeRow("USB devices", Palette.Ports)).Root);
         Grid.SetRow(parts, 1);
         root.Children.Add(parts);
@@ -156,14 +161,37 @@ public sealed class SimpleView : UserControl
         return t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes:00} min" : $"{t.Minutes} min";
     }
 
-    private static Row MakeRow(string label, Color color)
+    private static Row MakeRow(string label, Color color, string? help = null)
     {
         var grid = new Grid { ColumnSpacing = 16 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        // Wide enough for the longest value, "100 %  ·  charging +99.9 W" (26 characters of Cascadia Mono at 14 px).
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
 
         var name = new TextBlock { Text = label, FontSize = 15, Foreground = Brush(Palette.Text), VerticalAlignment = VerticalAlignment.Center };
+        FrameworkElement nameCell = name;
+        if (help is not null)
+        {
+            // A small "?" that explains the row when hovered (or focused with the keyboard).
+            var mark = new Border
+            {
+                Width = 17, Height = 17, CornerRadius = new CornerRadius(8.5), BorderThickness = new Thickness(1),
+                BorderBrush = Brush(Palette.Dim), VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "?", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush(Palette.Dim),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    TextLineBounds = TextLineBounds.Tight,
+                },
+            };
+            var cell = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center, Background = Brush(Colors.Transparent) };
+            cell.Children.Add(name);
+            cell.Children.Add(mark);
+            ToolTipService.SetToolTip(cell, new ToolTip { Content = new TextBlock { Text = help, TextWrapping = TextWrapping.Wrap, MaxWidth = 340 } });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(cell, help);
+            nameCell = cell;
+        }
         var track = new Border { Height = 14, CornerRadius = new CornerRadius(7), Background = Brush(Track), VerticalAlignment = VerticalAlignment.Center };
         var bar = new Rectangle
         {
@@ -176,7 +204,7 @@ public sealed class SimpleView : UserControl
 
         Grid.SetColumn(track, 1);
         Grid.SetColumn(value, 2);
-        grid.Children.Add(name);
+        grid.Children.Add(nameCell);
         grid.Children.Add(track);
         grid.Children.Add(value);
         return new Row { Root = grid, Label = name, Value = value, Bar = bar };

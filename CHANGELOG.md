@@ -2,6 +2,17 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **✨ A loading state for Power Flow.** For the second or two after PowerDraw opens, before the first reading arrives, each circle shows a glowing placeholder in its colour with a shimmer sweeping across the diagram, and the core reads *READING SENSORS*. The real numbers then fade in. It used to show 0.0 W everywhere until then.
+- **❓ What's "Rest of the PC"?** In Simple view, hover the **?** next to it for an explanation: memory, the SSD, Wi-Fi, speakers, the motherboard and power lost in conversion, worked out as what's left of the total.
+
+### 🐞 Fixed
+
+- In Simple view, the battery's value (e.g. *61 % · supplying 7.8 W*) was too wide for its column and its first characters were cut off. The column is wider now.
+
 ## v0.8.2 (2026-12-22)
 
 ### 🛠️ Improved
