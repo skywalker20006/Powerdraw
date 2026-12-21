@@ -135,6 +135,60 @@ public sealed class Recorder : IDisposable
             return [];
         }
     }
+
+    // ------------------------------------------------------------------ names
+
+    // A recording's name lives in its file name, so it also shows in File Explorer:
+    // "PowerDraw-2026-12-05-153000.csv" unnamed, "PowerDraw-2026-12-05-153000 - Elden Ring.csv" named.
+    private const string NameSeparator = " - ";
+    public const int MaxNameLength = 60;
+    private static readonly System.Text.RegularExpressions.Regex StampedName =
+        new(@"^(PowerDraw-\d{4}-\d{2}-\d{2}-\d{6})(?: - (.+))?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
+
+    /// <summary>The name given to a recording, or null if it only has its date.</summary>
+    public static string? NameOf(string path)
+    {
+        var m = StampedName.Match(Path.GetFileNameWithoutExtension(path));
+        return m.Success && m.Groups[2].Success ? m.Groups[2].Value : null;
+    }
+
+    /// <summary>Removes characters a file name can't contain, and trims it to <see cref="MaxNameLength"/>.</summary>
+    public static string CleanName(string name)
+    {
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name)
+            if (Array.IndexOf(InvalidNameChars, c) < 0) sb.Append(c);
+        var clean = System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+        if (clean.Length > MaxNameLength) clean = clean[..MaxNameLength].TrimEnd();
+        return clean.TrimEnd('.', ' '); // Windows drops trailing dots and spaces from file names
+    }
+
+    /// <summary>
+    /// Names a recording (an empty name goes back to just the date) and returns its new path. A report image saved
+    /// from it is renamed too, so the two stay together. Throws IOException if the file is open elsewhere (e.g. in Excel).
+    /// </summary>
+    public static string Rename(string path, string? name)
+    {
+        string clean = CleanName(name ?? "");
+        string dir = Path.GetDirectoryName(path)!;
+        string oldStem = Path.GetFileNameWithoutExtension(path);
+        var m = StampedName.Match(oldStem);
+        string stamp = m.Success ? m.Groups[1].Value : $"PowerDraw-{File.GetCreationTime(path):yyyy-MM-dd-HHmmss}";
+        string newStem = clean.Length == 0 ? stamp : stamp + NameSeparator + clean;
+        if (newStem == oldStem) return path;
+
+        string newPath = Path.Combine(dir, newStem + ".csv");
+        for (int i = 2; File.Exists(newPath) && !string.Equals(newPath, path, StringComparison.OrdinalIgnoreCase); i++)
+            newPath = Path.Combine(dir, $"{newStem} ({i}).csv");
+        File.Move(path, newPath);
+
+        string oldImage = Path.Combine(dir, oldStem + ".png");
+        string newImage = Path.ChangeExtension(newPath, ".png");
+        try { if (File.Exists(oldImage) && !File.Exists(newImage)) File.Move(oldImage, newImage); }
+        catch (IOException) { } // the image is a convenience; the recording itself was renamed
+        return newPath;
+    }
 }
 
 public sealed record RecordedSession(IReadOnlyList<RecordSample> Samples, string? CsvPath);

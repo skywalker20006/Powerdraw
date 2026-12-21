@@ -136,6 +136,10 @@ public sealed class SessionReport : UserControl
         line.Children.Add(Label("POWERDRAW SESSION", 22, Palette.Text, spacing: 300));
         panel.Children.Add(line);
 
+        // The name given in Settings, so a saved image says what the session was.
+        if (_session?.CsvPath is { } csv && Recorder.NameOf(csv) is { } name)
+            panel.Children.Add(new TextBlock { Text = name, FontSize = 17, Foreground = Brush(Palette.Charger), TextTrimming = TextTrimming.CharacterEllipsis });
+
         string span = st.Start.Date == st.End.Date
             ? $"{st.Start.ToString("ddd d MMM yyyy", Inv)} · {st.Start:HH:mm} – {st.End:HH:mm}"
             : $"{st.Start.ToString("d MMM HH:mm", Inv)} – {st.End.ToString("d MMM HH:mm", Inv)}";

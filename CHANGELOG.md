@@ -2,6 +2,16 @@
 
 Each release's notes on GitHub come from its section below.
 
+## Unreleased
+
+### ✨ New
+
+- **✏️ Name your recordings.** In **Settings → Reports**, click the pencil next to a recording to give it a name, like *Elden Ring boss fight*. Press Enter to save or Esc to cancel, and leave it empty to go back to just the date. The name shows in the list, at the top of the session report (so a saved report image says what the session was), and in the file name, so you can find it in File Explorer too, e.g. `PowerDraw-2026-12-05-153000 - Elden Ring boss fight.csv`. A report image saved from it is renamed along with it.
+
+### 🐞 Fixed
+
+- **On battery, PowerDraw no longer keeps waking a sleeping NVIDIA graphics card.** With *Don't wake a sleeping graphics card* on (the default), the card should stay powered off, but it was being woken about every 2 seconds and was awake most of the time while PowerDraw was open. On an RTX 4070 laptop that raised the whole laptop's draw from about 9 W to over 30 W. Now the card stays asleep, and PowerDraw only reads it once something else, such as a game, has kept it awake for a few seconds. The same wait applies to AMD Radeon cards.
+
 ## v0.8.0 (2026-12-05)
 
 ### ✨ New

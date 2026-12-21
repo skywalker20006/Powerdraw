@@ -783,7 +783,7 @@ public sealed partial class MainWindow : Window
         var files = Recorder.ListRecordings().Where(f => !_recorder.IsRecording || f.FullName != _recorder.CsvPath).ToList();
         RecordingsText.Text = files.Count == 0
             ? "Press the record button (next to ?) to record a session, e.g. while you game. When you stop, you get a full report."
-            : "Click one to see its report again.";
+            : "Click one to see its report again, or the pencil to name it.";
 
         RecordingsList.Children.Clear();
         foreach (var file in files.Take(5))
@@ -801,21 +801,121 @@ public sealed partial class MainWindow : Window
             catch { seconds = null; }
             string length = seconds is not { } secs ? "—"
                 : secs >= 3600 ? $"{secs / 3600} h {secs / 60 % 60:00} min" : secs >= 60 ? $"{secs / 60} min" : $"{secs} s";
-            var link = new HyperlinkButton
-            {
-                Content = $"{file.CreationTime:d MMM yyyy, HH:mm} · {length}",
-                Padding = new Thickness(0, 2, 0, 2),
-                FontSize = 12,
-            };
-            ToolTipService.SetToolTip(link, file.FullName);
-            link.Click += (_, _) =>
-            {
-                SettingsFlyout.Hide();
-                try { ShowReport(RecordingCsv.Load(file.FullName)); }
-                catch (Exception ex) { CrashLog.Note(ex, "Opening a recording"); ShowToast("Couldn't open that recording."); }
-            };
-            RecordingsList.Children.Add(link);
+            string when = $"{file.CreationTime:d MMM yyyy, HH:mm} · {length}";
+            RecordingsList.Children.Add(RecordingRow(file, Recorder.NameOf(file.FullName), when));
         }
+    }
+
+    /// <summary>One recording in Settings: click to open its report, or the pencil to name it.</summary>
+    private Grid RecordingRow(FileInfo file, string? name, string when)
+    {
+        var row = new Grid { ColumnSpacing = 4 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        object content = when;
+        if (name is not null)
+        {
+            var lines = new StackPanel();
+            lines.Children.Add(new TextBlock { Text = name, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
+            lines.Children.Add(new TextBlock { Text = when, FontSize = 11, Foreground = (Brush)Application.Current.Resources["VoltDimBrush"] });
+            content = lines;
+        }
+        var link = new HyperlinkButton { Content = content, Padding = new Thickness(0, 2, 0, 2), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTipService.SetToolTip(link, file.FullName);
+        link.Click += (_, _) =>
+        {
+            SettingsFlyout.Hide();
+            try { ShowReport(RecordingCsv.Load(file.FullName)); }
+            catch (Exception ex) { CrashLog.Note(ex, "Opening a recording"); ShowToast("Couldn't open that recording."); }
+        };
+        row.Children.Add(link);
+
+        var edit = SmallIconButton(0xE70F, name is null ? "Name this recording" : "Rename this recording");
+        edit.Click += (_, _) => StartRenaming(row, file, name, when);
+        Grid.SetColumn(edit, 1);
+        row.Children.Add(edit);
+        return row;
+    }
+
+    /// <summary>Swaps a recording's row for a name box. Enter or ✓ saves, Esc or ✕ cancels, an empty name goes back to the date.</summary>
+    private void StartRenaming(Grid row, FileInfo file, string? name, string when)
+    {
+        row.Children.Clear();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var box = new TextBox
+        {
+            Text = name ?? "", PlaceholderText = when, MaxLength = Recorder.MaxNameLength, FontSize = 12,
+            MinWidth = 0, Padding = new Thickness(8, 4, 8, 4), MinHeight = 0,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, "Recording name");
+        ToolTipService.SetToolTip(box, "Leave empty to use the date");
+        // File names can't contain \ / : * ? " < > |, so those are dropped as they're typed or pasted.
+        box.TextChanging += (s, _) =>
+        {
+            string t = s.Text;
+            if (t.IndexOfAny(Path.GetInvalidFileNameChars()) < 0) return;
+            int caret = s.SelectionStart;
+            string clean = new(t.Where(c => Array.IndexOf(Path.GetInvalidFileNameChars(), c) < 0).ToArray());
+            s.Text = clean;
+            s.SelectionStart = Math.Max(0, Math.Min(clean.Length, caret - (t.Length - clean.Length)));
+        };
+
+        bool done = false;
+        void Finish(bool save)
+        {
+            if (done) return;
+            done = true;
+            if (save)
+            {
+                try
+                {
+                    Recorder.Rename(file.FullName, box.Text);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    ShowToast("Couldn't rename it. Is the recording open in another app, like Excel?");
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Note(ex, "Renaming a recording");
+                    ShowToast("Couldn't rename that recording.");
+                }
+            }
+            FillRecordingsList();
+        }
+
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Finish(save: true); }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Finish(save: false); } // not the whole Settings panel
+        };
+
+        var save = SmallIconButton(0xE73E, "Save name");
+        save.Click += (_, _) => Finish(save: true);
+        var cancel = SmallIconButton(0xE711, "Cancel");
+        cancel.Click += (_, _) => Finish(save: false);
+        Grid.SetColumn(save, 1);
+        Grid.SetColumn(cancel, 2);
+        row.Children.Add(box);
+        row.Children.Add(save);
+        row.Children.Add(cancel);
+
+        box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+    }
+
+    private static Button SmallIconButton(int glyph, string label)
+    {
+        var b = new Button
+        {
+            Content = new FontIcon { Glyph = ((char)glyph).ToString(), FontSize = 12 },
+            Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+            Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTipService.SetToolTip(b, label);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, label);
+        return b;
     }
 
     private bool _closing;
